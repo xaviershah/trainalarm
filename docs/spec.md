@@ -180,12 +180,12 @@ Poll interval: roughly every 30–60s while a journey is active.
    paths behave as in §5. A simulator or emulator result is not a pass. Also
    fixed: the Android tracker `cancel()` is guarded, and `start()` after
    `stop()` is a no-op on both platforms.
-4. UI build — built; checked in demo mode and on the iOS simulator. The token exchange, service identity and time parsing were checked against real RTT responses on 2026-12-07 (read-only) and are fixture-tested on both platforms; the foreground field run on a phone (`docs/field-test.md`) is **pending**, it has not been run; Android unseen. Core screens on both
+4. UI build — built; checked in demo mode and on the iOS simulator. The token exchange, service identity and time parsing were checked against real RTT responses on 2026-12-07 (read-only) and are fixture-tested on both platforms; the foreground field run on an iPhone against live RTT data (`docs/field-test.md`) was done on 2026-12-07 and passed: a normal journey (13 clean polls, the live ETA matched another source, the alarm rang at the logged time), one forced live 401 recovered by one token exchange and one retry, losing the data feed (airplane mode) fell back to a last-known estimate and recovered, tracking with location off kept working from train data (the user was not told: fixed by the "Location is off" card), and every lead-time minute 1 to 30 was selectable. Not yet seen: the GPS-pace estimate (it needs the user moving) and any British Summer Time date. Android unseen. Core screens on both
    platforms (home with nearest station, confirm, tracking with a route strip, ringing, ended, settings) in a
    dark and a light theme (orange `#F36509`, near-black `#201D1C`, teal `#015D67`; Anton and Doto fonts), a
    debug demo mode needing no token, and screenshots in `docs/ui-screenshots/`. The Android screens compiled,
    passed tests and lint, but were never seen (no emulator), so there are no Android screenshots yet. Not done:
-   the foreground field run against live RTT data on a phone (pending), alarm delivery (the iOS ring signal, the AlarmKit button text and
+   the GPS-pace estimate while moving, alarm delivery (the iOS ring signal, the AlarmKit button text and
    tint and the Settings test alarm are unit-tested but not checked on a device), and background tracking (Stage 5). The lead-time ruler picks any whole minute from 1 to 30 (a follow-up to Stage 4): the iOS ruler and its four screenshots were seen in the simulator; the Android ruler was compiled and unit-tested only, never seen.
 4b. Map screen — own spec: the route map from the UX reference, with its attribution, once a map
    library is chosen.
@@ -193,7 +193,7 @@ Poll interval: roughly every 30–60s while a journey is active.
    failure mode across every competitor found in research.
 6. Closed beta (TestFlight / Play internal testing). Release gates, all open:
    - a live capture of a board and a service on a British Summer Time date (the 2026-12-07 captures are GMT, so the offset-less local-time rule is not yet proven against BST);
-   - honour `Retry-After` and adapt the poll cadence (a session is about 80 requests an hour against a 100 an hour limit);
+   - honour `Retry-After` and adapt the poll cadence (a session polls once a minute, about 60 requests an hour, against a 100 an hour limit);
    - a backend proxy, so no RTT token ships in the app;
    - the commercial agreement with Realtime Trains, and credit to them in the app;
    - a check of the fixture terms (the live-derived fixtures are checked into the repo).

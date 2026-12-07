@@ -45,7 +45,7 @@
 - **RTT token exchange.** The configured token is a refresh token. `GET /api/get_access_token` returns an access token valid
   for about 20 minutes; the provider asks an `AccessTokenSource` for it and, on a 401, invalidates it and retries once.
 - **RTT rate limits:** 10 a minute, 100 an hour, 1,000 a day, 10,000 a week (`X-RateLimit-*` headers, `Retry-After` on a 429).
-  A tracking session is about 80 requests an hour.
+  A tracking session polls once a minute, about 60 requests an hour.
 - CI: GitHub Actions (`macos-15` for iOS, `ubuntu-latest` + JDK 17 for Android).
 
 ## Error handling
