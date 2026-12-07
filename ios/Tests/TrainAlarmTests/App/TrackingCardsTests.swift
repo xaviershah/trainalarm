@@ -55,4 +55,34 @@ final class TrackingCardsTests: XCTestCase {
         d.isEstimated = true
         XCTAssertEqual(TrackingCards.make(display: d, destination: "X")[0].tone, .info)
     }
+
+    func testLocationOffShowsAWarningThatThereIsNoGpsBackup() {
+        var d = TrackingDisplay()
+        d.locationOff = true
+        let cards = TrackingCards.make(display: d, destination: "Edinburgh")
+        XCTAssertEqual(cards.map(\.title), ["Location is off"])
+        XCTAssertEqual(cards[0].detail, "There is no GPS backup if live data drops. Turn it on in Settings.")
+        XCTAssertEqual(cards[0].tone, .warn)
+    }
+
+    func testLocationOffCardSitsBetweenTheRouteCardsAndTheLiveDataCards() {
+        var d = TrackingDisplay()
+        d.isEstimated = true
+        d.feedLost = true
+        d.locationOff = true
+        d.destinationDropped = true
+        d.cancelled = true
+        d.alarmNotSet = true
+        XCTAssertEqual(titles(d), ["Your alarm is NOT set", "Train cancelled", "Edinburgh is no longer on this route",
+                                   "Location is off", "No live data", "Estimated arrival"])
+    }
+
+    func testNoLiveDataDoesNotPromiseGpsWhenLocationIsOff() {
+        var d = TrackingDisplay()
+        d.feedLost = true
+        d.locationOff = true
+        d.lastGoodAt = ISO8601DateFormatter().date(from: "2026-09-13T08:00:00Z")
+        let card = TrackingCards.make(display: d, destination: "Edinburgh")[1]   // [0] is the Location is off card
+        XCTAssertEqual(card.detail, "Using the timetable only. Last good update 09:00.")
+    }
 }

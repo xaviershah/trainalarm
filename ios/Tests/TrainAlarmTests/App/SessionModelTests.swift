@@ -214,6 +214,26 @@ final class SessionModelTests: XCTestCase {
         await h.model.start()
         XCTAssertEqual(h.model.phase, .tracking)
         XCTAssertEqual(h.model.permissionWarnings, [.location])
+        XCTAssertTrue(h.model.display.locationOff, "the tracking screen must be able to say location is off")
+        await h.model.imOff()
+    }
+
+    func testAGrantedLocationPermissionLeavesTheNoticeOff() async throws {
+        let h = try makeHarness()            // location is granted by default
+        await confirmed(h)
+        await h.model.start()
+        XCTAssertFalse(h.model.display.locationOff)
+        await h.model.imOff()
+    }
+
+    func testTheLocationNoticeSurvivesTrackerEvents() async throws {
+        let h = try makeHarness()
+        h.permissions.statuses[.location] = .denied
+        await confirmed(h)
+        await h.model.start()
+        await h.model.handle(.feedLost(lastGoodAt: nil, kind: .network))
+        XCTAssertTrue(h.model.display.locationOff)
+        XCTAssertTrue(h.model.display.feedLost)
         await h.model.imOff()
     }
 

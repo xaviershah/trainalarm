@@ -33,6 +33,8 @@ struct TrackingDisplay: Equatable {
     var cancelled = false
     /// True when the tracker could not schedule the alarm: the screen must say the alarm is NOT set.
     var alarmNotSet = false
+    /// True when location was off at start: there is no GPS backup if live data drops, and the screen says so.
+    var locationOff = false
 
     /// Minutes late (positive) or early, rounded; nil without both times.
     var delayMinutes: Int? {

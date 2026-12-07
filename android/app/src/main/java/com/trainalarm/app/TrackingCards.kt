@@ -19,11 +19,15 @@ object TrackingCards {
         if (d.destinationDropped) {
             cards += StateCard(StateCard.Tone.ERROR, "$destination is no longer on this route", "The train has been diverted. Your alarm stays set. Check with station staff.")
         }
+        if (d.locationOff) {
+            cards += StateCard(StateCard.Tone.WARN, "Location is off", "There is no GPS backup if live data drops. Turn it on in Settings.")
+        }
         if (d.rateLimited) {
             cards += StateCard(StateCard.Tone.PLAIN, "Train data is busy", "Too many requests. Retrying shortly.")
         } else if (d.feedLost) {
             val last = d.lastGoodAt?.let { " Last good update ${TimeText.clock(it).plain}." } ?: ""
-            cards += StateCard(StateCard.Tone.PLAIN, "No live data", "Using the timetable and your GPS.$last")
+            val how = if (d.locationOff) "Using the timetable only." else "Using the timetable and your GPS."
+            cards += StateCard(StateCard.Tone.PLAIN, "No live data", "$how$last")
         }
         if (d.isEstimated) {
             val how = if (d.estimateSource == EtaSource.GPS_PACE) "Worked out from your speed and position." else "Worked out from the last live update."
