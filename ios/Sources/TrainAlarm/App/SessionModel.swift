@@ -30,6 +30,8 @@ final class SessionModel {
     @ObservationIgnored private let permissions: PermissionsGateway
     @ObservationIgnored private let settings: SettingsStore
     @ObservationIgnored private let locationControl: LocationControl?
+    /// Sees every tracker event before the phase guard (the field log).
+    @ObservationIgnored private let onTrackerEvent: ((TrackerEvent) -> Void)?
     @ObservationIgnored private var lastBoardLoad: Date?
     /// Bumped whenever the picked stations change or a newer load starts; a late board response is dropped.
     @ObservationIgnored private var boardGeneration = 0
@@ -41,8 +43,9 @@ final class SessionModel {
 
     init(provider: TrainDataProvider, scheduler: AlarmScheduler, directory: StationDirectory,
          location: LocationSource, clock: TrackerClock, permissions: PermissionsGateway, settings: SettingsStore,
-         locationControl: LocationControl? = nil) {
+         locationControl: LocationControl? = nil, onTrackerEvent: ((TrackerEvent) -> Void)? = nil) {
         self.locationControl = locationControl
+        self.onTrackerEvent = onTrackerEvent
         self.provider = provider
         self.scheduler = scheduler
         self.directory = directory
@@ -226,6 +229,7 @@ final class SessionModel {
     /// Applies one tracker event (spec section 6). Events are state transitions, so a repeat changes
     /// nothing, and events after the session ended are ignored.
     func handle(_ event: TrackerEvent) async {
+        onTrackerEvent?(event)
         guard phase == .tracking || phase == .ringing else { return }
         switch event {
         case let .etaChanged(_, newEta, fireAt):

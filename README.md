@@ -33,8 +33,10 @@ screens (home, confirm, tracking, ringing, ended, settings) and a debug demo
 mode that needs no RTT token. The iOS screens were seen in the simulator and
 have screenshots in `docs/ui-screenshots/ios/`. The Android screens compiled and
 passed unit tests and lint but have never been seen on an emulator or device, so
-there are no Android screenshots yet. Nothing has been run against live RTT data
-(no token yet), no alarm delivery was checked by Stage 4, and the map is Stage 4b.
+there are no Android screenshots yet. The token exchange, service identity and time
+parsing were checked against real RTT responses (read-only) and are fixture-tested, but the
+foreground field run on a phone (`docs/field-test.md`) is pending, no alarm delivery was
+checked by Stage 4, and the map is Stage 4b.
 See `docs/spec.md` §8 for the full stage list.
 
 ## Running the app
@@ -46,7 +48,10 @@ See `docs/spec.md` §8 for the full stage list.
   `feed-lost`, `alarm-not-set`, `ringing`, `ended`, `settings`).
 - **With an RTT token (your own devices only):** iOS: copy `ios/Config/Secrets.xcconfig.example`
   to `ios/Config/Secrets.xcconfig` and paste the token. Android: add
-  `rtt.accessToken=<token>` to `android/local.properties`. Both files are gitignored. Only debug
+  `rtt.accessToken=<token>` to `android/local.properties`. The value is the long-life **refresh**
+  token (debug builds, your own devices only); the app exchanges it for a short-lived access token.
+  Both files are gitignored. Debug builds also keep a redacted field log, shared from the developer
+  alarm harness in Settings; the manual phone test is in `docs/field-test.md`. Only debug
   builds read the token (release builds never contain one), because RTT's terms forbid shipping a
   token inside a distributed app; a backend proxy is needed first (`docs/spec.md` §7).
 - **Faster demo:** add `-demo-speed 60` (iOS launch argument) or `--ei demoSpeed 60` (Android intent

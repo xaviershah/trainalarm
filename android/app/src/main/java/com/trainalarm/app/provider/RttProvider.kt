@@ -10,8 +10,11 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 
 /**
  * Null for a missing key or a JSON null. Real Android org.json's
@@ -20,21 +23,33 @@ import java.time.format.DateTimeParseException
 internal fun JSONObject.optStringOrNull(key: String): String? =
     if (isNull(key)) null else optString(key)
 
+/** What the provider saw on one HTTP response. Header names are lowercased. */
+data class RttResponseInfo(val path: String, val status: Int, val headers: Map<String, String>)
+
 /**
  * Realtime Trains' next-generation API (data.rtt.io, gb-nr namespace).
  * Schema verified against the real OpenAPI spec on 2026-09-13 - see
  * docs/spec.md §3. NOT the legacy api.rtt.io, which RTT is shutting down
  * 30 Sep 2026.
  *
- * [accessToken] is a bearer token from https://api-portal.rtt.io - per
- * RTT's own docs, this must not ship inside a distributable client app;
- * it should be proxied through a server you control before release. Fine
- * for local development/testing in the meantime.
+ * Bearer tokens come from an [AccessTokenSource] (the real app exchanges a long-life refresh
+ * token from https://api-portal.rtt.io). Per RTT's docs a token must not ship inside a
+ * distributable client app; fine for the developer's own devices.
  */
 class RttProvider(
-    private val accessToken: String,
-    private val transport: HttpTransport = HttpUrlConnectionTransport()
+    private val tokens: AccessTokenSource,
+    private val transport: HttpTransport = HttpUrlConnectionTransport(),
+    private val onResponse: ((RttResponseInfo) -> Unit)? = null,
+    private val onNote: ((String) -> Unit)? = null
 ) : TrainDataProvider {
+
+    /** A fixed bearer token that is never refreshed. */
+    constructor(
+        accessToken: String,
+        transport: HttpTransport = HttpUrlConnectionTransport(),
+        onResponse: ((RttResponseInfo) -> Unit)? = null,
+        onNote: ((String) -> Unit)? = null
+    ) : this(StaticAccessToken(accessToken), transport, onResponse, onNote)
 
     private val baseUrl = "https://data.rtt.io"
 
@@ -54,48 +69,68 @@ class RttProvider(
         // filterTo: only trains that subsequently call at this location (/gb-nr/location in the RTT spec).
         val query = buildMap {
             put("code", station.id)
-            put("timeFrom", from.toString())
+            put("timeFrom", from.truncatedTo(ChronoUnit.SECONDS).toString())
             if (callingAt != null) put("filterTo", callingAt.id)
         }
         // 204 is "valid query, no services found": an empty board, not an error.
         val json = getJson("/gb-nr/location", query) ?: return emptyList()
         val services = json.optJSONArray("services") ?: JSONArray()
-        return (0 until services.length())
+        val summaries = (0 until services.length())
             .mapNotNull { services.optJSONObject(it) }
             .map { RttMapper.serviceSummary(it, station) }
+        // Self-check (spec §4.3): the board echoes its window with an offset. If most times sit far outside it,
+        // the offset-less times were probably read in the wrong timezone. Logged only; changes nothing.
+        val window = json.optJSONObject("query")
+        val windowFrom = RttMapper.parseTime(window?.optStringOrNull("timeFrom"))
+        val windowTo = RttMapper.parseTime(window?.optStringOrNull("timeTo"))
+        if (windowFrom != null && windowTo != null) {
+            val times = summaries.mapNotNull { s -> s.journey.stops.firstOrNull()?.let { it.scheduledArrival ?: it.scheduledDeparture } }
+            if (RttMapper.timesLookShifted(times, windowFrom, windowTo)) {
+                onNote?.invoke("tz-suspect board=${station.id} times=${times.size} window=$windowFrom/$windowTo")
+            }
+        }
+        return summaries
     }
 
     /** [date] is currently ignored: [serviceId] already identifies the day. Reuse `service.id` when polling. */
     override suspend fun serviceDetails(serviceId: String, date: java.time.LocalDate): Service {
-        val json = getJson("/gb-nr/service", mapOf("uniqueIdentity" to serviceId))
+        // The board returns "gb-nr:G77010:2026-12-07" but /gb-nr/service wants "G77010:2026-12-07" (spec §2 V3).
+        val identity = serviceId.removePrefix("gb-nr:")
+        val json = getJson("/gb-nr/service", mapOf("uniqueIdentity" to identity))
             ?: throw ProviderError.Malformed("empty (204) response")
         val service = json.optJSONObject("service")
             ?: throw ProviderError.Malformed("missing 'service' object")
         return RttMapper.fullService(service)
     }
 
-    /**
-     * Returns null for HTTP 204. Only IOException and JSONException are caught, never
-     * Exception, so CancellationException propagates unchanged.
-     */
     private suspend fun getJson(path: String, query: Map<String, String>): JSONObject? {
-        val qs = query.entries.joinToString("&") { (k, v) ->
-            "$k=${java.net.URLEncoder.encode(v, "UTF-8")}"
+        val qs = query.entries.joinToString("&") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" }
+        var token = tokens.token()
+        var result = send(path, qs, token)
+        if (result.status == 401 && tokens.invalidate(token)) {
+            token = tokens.token()
+            result = send(path, qs, token)
         }
+        return decode(result)
+    }
+
+    /** One HTTP round trip. Only IOException is caught, so CancellationException propagates unchanged. */
+    private suspend fun send(path: String, qs: String, token: String): HttpResult {
         val result = try {
-            transport.get(
-                "$baseUrl$path?$qs",
-                mapOf("Authorization" to "Bearer $accessToken", "Accept" to "application/json")
-            )
+            transport.get("$baseUrl$path?$qs", mapOf("Authorization" to "Bearer $token", "Accept" to "application/json"))
         } catch (e: IOException) {
             throw ProviderError.Network(e.message ?: "I/O failure", e)
         }
+        onResponse?.invoke(RttResponseInfo(path, result.status, result.headers))
+        return result
+    }
+
+    /** Returns null for HTTP 204. */
+    private fun decode(result: HttpResult): JSONObject? {
         if (result.status == 204) return null
         if (result.status !in 200..299) throw ProviderError.Http(result.status)
         if (result.body.isBlank()) throw ProviderError.Malformed("empty response body")
-        return try {
-            JSONObject(result.body)
-        } catch (e: JSONException) {
+        return try { JSONObject(result.body) } catch (e: JSONException) {
             throw ProviderError.Malformed("invalid JSON: ${e.message}", e)
         }
     }
@@ -108,6 +143,18 @@ class RttProvider(
  * it against the real spec first.
  */
 object RttMapper {
+    /**
+     * True when fewer than half of a board's times fall inside the window RTT echoed (10 minutes of slack each side;
+     * needs 3 or more times). On the real 2026-12-07 board an unshifted board has 24 of 24 inside, and a one-hour
+     * shift either way leaves 5 or 3 of 24 inside. (A "most are outside" rule misses a one-hour shift: only 12 of 24.)
+     */
+    fun timesLookShifted(times: List<Instant>, from: Instant, to: Instant): Boolean {
+        if (times.size < 3) return false
+        val slack = java.time.Duration.ofMinutes(10)
+        val inside = times.count { !it.isBefore(from.minus(slack)) && !it.isAfter(to.plus(slack)) }
+        return inside * 2 < times.size
+    }
+
 
     fun station(geographicLocation: JSONObject): Station {
         val shortCodes = geographicLocation.optJSONArray("shortCodes")
@@ -124,13 +171,17 @@ object RttMapper {
         )
     }
 
-    private fun parseTime(iso: String?): Instant? {
+    private val london: ZoneId = ZoneId.of("Europe/London")
+    private val localFormat = java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT)
+        .withResolverStyle(java.time.format.ResolverStyle.STRICT)
+
+    internal fun parseTime(iso: String?): Instant? {
         if (iso.isNullOrBlank()) return null
-        return try {
-            OffsetDateTime.parse(iso).toInstant()
-        } catch (e: DateTimeParseException) {
-            try { Instant.parse(iso) } catch (e2: DateTimeParseException) { null }
-        }
+        try { return OffsetDateTime.parse(iso).toInstant() } catch (e: DateTimeParseException) { /* try next form */ }
+        try { return Instant.parse(iso) } catch (e: DateTimeParseException) { /* try next form */ }
+        // No offset: local time in London. `atZone` shifts the skipped spring hour forward and resolves the
+        // repeated autumn hour to the earlier offset, matching the iOS rule (spec §4.3).
+        return try { LocalDateTime.parse(iso, localFormat).atZone(london).toInstant() } catch (e: DateTimeParseException) { null }
     }
 
     /** Best real-time instant for one activity (arrival/departure), per IndividualTemporalData. */

@@ -1,22 +1,40 @@
 import Foundation
 
+/// What the provider saw on one HTTP response. Header names are lowercased. Used by tests and, later, the field log.
+struct RttResponseInfo: Equatable {
+    let path: String
+    let status: Int
+    let headers: [String: String]
+}
+
 /// Realtime Trains' next-generation API (data.rtt.io, gb-nr namespace).
 /// Schema verified against the real OpenAPI spec on 2026-09-13 - see
 /// docs/spec.md §3. NOT the legacy api.rtt.io, which RTT is shutting down
 /// 30 Sep 2026.
 ///
-/// `accessToken` is a bearer token from https://api-portal.rtt.io - per
-/// RTT's own docs, this must not ship inside a distributable client app;
-/// it should be proxied through a server you control before release. Fine
-/// for local development/testing in the meantime.
+/// Bearer tokens come from an `AccessTokenSource` (the real app exchanges a long-life refresh token
+/// from https://api-portal.rtt.io). Per RTT's docs a token must not ship inside a distributable
+/// client app; fine for the developer's own devices.
 final class RttProvider: TrainDataProvider {
-    private let accessToken: String
+    private let tokens: AccessTokenSource
     private let baseUrl = URL(string: "https://data.rtt.io")!
     private let session: URLSession
 
-    init(accessToken: String, session: URLSession = .shared) {
-        self.accessToken = accessToken
+    private let onResponse: ((RttResponseInfo) -> Void)?
+    private let onNote: ((String) -> Void)?
+
+    init(tokens: AccessTokenSource, session: URLSession = .shared, onResponse: ((RttResponseInfo) -> Void)? = nil,
+         onNote: ((String) -> Void)? = nil) {
+        self.tokens = tokens
         self.session = session
+        self.onResponse = onResponse
+        self.onNote = onNote
+    }
+
+    /// A fixed bearer token that is never refreshed.
+    convenience init(accessToken: String, session: URLSession = .shared, onResponse: ((RttResponseInfo) -> Void)? = nil,
+                     onNote: ((String) -> Void)? = nil) {
+        self.init(tokens: StaticAccessToken(value: accessToken), session: session, onResponse: onResponse, onNote: onNote)
     }
 
     func searchStations(query: String) async throws -> [Station] {
@@ -40,12 +58,26 @@ final class RttProvider: TrainDataProvider {
             return []
         }
         let services = (json["services"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
-        return try services.map { try RttMapper.serviceSummary($0, atStation: station) }
+        let summaries = try services.map { try RttMapper.serviceSummary($0, atStation: station) }
+        // Self-check (spec §4.3): the board echoes its window with an offset. If most times sit far outside it,
+        // the offset-less times were probably read in the wrong timezone. Logged only; changes nothing.
+        if let window = json["query"] as? [String: Any],
+           let windowFrom = RttMapper.parseTime(window["timeFrom"] as? String),
+           let windowTo = RttMapper.parseTime(window["timeTo"] as? String) {
+            let times = summaries.compactMap { $0.journey.stops.first.flatMap { $0.scheduledArrival ?? $0.scheduledDeparture } }
+            if RttMapper.timesLookShifted(times, from: windowFrom, to: windowTo) {
+                let iso = ISO8601DateFormatter()
+                onNote?("tz-suspect board=\(station.id) times=\(times.count) window=\(iso.string(from: windowFrom))/\(iso.string(from: windowTo))")
+            }
+        }
+        return summaries
     }
 
     /// `date` is currently ignored: `serviceId` already identifies the day. Reuse `service.id` when polling.
     func serviceDetails(serviceId: String, date: Date) async throws -> Service {
-        guard let json = try await getJSON(path: "/gb-nr/service", query: ["uniqueIdentity": serviceId]) else {
+        // The board returns "gb-nr:G77010:2026-12-07" but /gb-nr/service wants "G77010:2026-12-07" (spec §2 V3).
+        let identity = serviceId.hasPrefix("gb-nr:") ? String(serviceId.dropFirst("gb-nr:".count)) : serviceId
+        guard let json = try await getJSON(path: "/gb-nr/service", query: ["uniqueIdentity": identity]) else {
             throw ProviderError.malformed("empty (204) response")
         }
         guard let service = json["service"] as? [String: Any] else {
@@ -54,44 +86,43 @@ final class RttProvider: TrainDataProvider {
         return try RttMapper.fullService(service)
     }
 
-    /// Returns nil for HTTP 204. Maps every failure to `ProviderError`, except
-    /// cancellation, which must stay a `CancellationError` so callers can stop cleanly.
     private func getJSON(path: String, query: [String: String]) async throws -> [String: Any]? {
+        var token = try await tokens.token()
+        var (data, http) = try await send(path: path, query: query, token: token)
+        if http.statusCode == 401, await tokens.invalidate(token) {
+            token = try await tokens.token()
+            (data, http) = try await send(path: path, query: query, token: token)
+        }
+        return try decode(data: data, http: http)
+    }
+
+    /// One HTTP round trip. Maps transport failures to `ProviderError`; cancellation stays `CancellationError`.
+    private func send(path: String, query: [String: String], token: String) async throws -> (Data, HTTPURLResponse) {
         var components = URLComponents(url: baseUrl.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
-
         var request = URLRequest(url: components.url!)
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-
         let result: (Data, URLResponse)
-        do {
-            result = try await session.data(for: request)
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch let error as URLError {
-            throw ProviderError.network(error.localizedDescription)
-        }
-        let (data, response) = result
-        guard let http = response as? HTTPURLResponse else {
-            throw ProviderError.network("response was not HTTP")
-        }
+        do { result = try await session.data(for: request) }
+        catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+        catch let error as URLError { throw ProviderError.network(error.localizedDescription) }
+        guard let http = result.1 as? HTTPURLResponse else { throw ProviderError.network("response was not HTTP") }
+        var headers: [String: String] = [:]
+        for (key, value) in http.allHeaderFields { headers["\(key)".lowercased()] = "\(value)" }
+        onResponse?(RttResponseInfo(path: path, status: http.statusCode, headers: headers))
+        return (result.0, http)
+    }
+
+    /// Returns nil for HTTP 204.
+    private func decode(data: Data, http: HTTPURLResponse) throws -> [String: Any]? {
         if http.statusCode == 204 { return nil }
-        guard (200...299).contains(http.statusCode) else {
-            throw ProviderError.http(http.statusCode)
-        }
-        guard !data.isEmpty else {
-            throw ProviderError.malformed("empty response body")
-        }
+        guard (200...299).contains(http.statusCode) else { throw ProviderError.http(http.statusCode) }
+        guard !data.isEmpty else { throw ProviderError.malformed("empty response body") }
         let object: Any
-        do {
-            object = try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw ProviderError.malformed("invalid JSON: \(error.localizedDescription)")
-        }
-        guard let json = object as? [String: Any] else {
-            throw ProviderError.malformed("top-level response was not a JSON object")
-        }
+        do { object = try JSONSerialization.jsonObject(with: data) }
+        catch { throw ProviderError.malformed("invalid JSON: \(error.localizedDescription)") }
+        guard let json = object as? [String: Any] else { throw ProviderError.malformed("top-level response was not a JSON object") }
         return json
     }
 }
@@ -101,6 +132,16 @@ final class RttProvider: TrainDataProvider {
 /// verified schema in docs/spec.md §3 - do not add a field without checking
 /// it against the real spec first.
 enum RttMapper {
+    /// True when fewer than half of a board's times fall inside the window RTT echoed (10 minutes of slack each side;
+    /// needs 3 or more times). On the real 2026-12-07 board an unshifted board has 24 of 24 inside, and a one-hour
+    /// shift either way leaves 5 or 3 of 24 inside. (A "most are outside" rule misses a one-hour shift: only 12 of 24.)
+    static func timesLookShifted(_ times: [Date], from: Date, to: Date) -> Bool {
+        guard times.count >= 3 else { return false }
+        let slack: TimeInterval = 10 * 60
+        let inside = times.filter { $0 >= from.addingTimeInterval(-slack) && $0 <= to.addingTimeInterval(slack) }
+        return inside.count * 2 < times.count
+    }
+
 
     static func station(from geographicLocation: [String: Any]) -> Station {
         let shortCodes = geographicLocation["shortCodes"] as? [String]
@@ -117,12 +158,47 @@ enum RttMapper {
         )
     }
 
-    private static func parseTime(_ iso: String?) -> Date? {
-        guard let iso else { return nil }
+    private static let londonZone = TimeZone(identifier: "Europe/London")!
+
+    static func parseTime(_ iso: String?) -> Date? {
+        guard let iso, !iso.isEmpty else { return nil }
         if let date = ISO8601DateFormatter().date(from: iso) { return date }
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: iso)
+        if let date = fractional.date(from: iso) { return date }
+        return parseLondonLocal(iso)
+    }
+
+    /// RTT sends most times with no offset, meaning local time at the queried location (spec §2 V4, V5).
+    /// A time in the skipped spring hour shifts forward; a time in the repeated autumn hour is the FIRST
+    /// occurrence. `DateFormatter` alone returns the second occurrence, so the overlap is resolved here.
+    /// `DateFormatter` rolls over impossible fields (Feb 30, hour 24) instead of rejecting them; the spec says
+    /// malformed is nil on both platforms, so check the fields are a real calendar date and clock time first.
+    private static func isRealLocalTimestamp(_ text: String) -> Bool {
+        let digits = text.split(whereSeparator: { "-T:".contains($0) }).compactMap { Int($0) }
+        guard digits.count == 6, text.count == 19 else { return false }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let parts = DateComponents(year: digits[0], month: digits[1], day: digits[2])
+        guard let date = calendar.date(from: parts),
+              calendar.dateComponents([.year, .month, .day], from: date) == parts else { return false }
+        return digits[3] < 24 && digits[4] < 60 && digits[5] < 60
+    }
+
+    private static func parseLondonLocal(_ text: String) -> Date? {
+        // An explicit Gregorian calendar in the London zone is required: without it the formatter returns nil for a
+        // local time that does not exist (the skipped spring hour). Found by running this code in the plan dry-run.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = londonZone
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = londonZone
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        guard isRealLocalTimestamp(text), let candidate = formatter.date(from: text) else { return nil }
+        let earlier = candidate.addingTimeInterval(-3600)
+        // If one hour earlier reads as the same local text, the local time happens twice: take the first.
+        return formatter.string(from: earlier) == text ? earlier : candidate
     }
 
     /// Best real-time instant for one activity (arrival/departure), per IndividualTemporalData.

@@ -41,7 +41,9 @@ research pass) — accepted as the v1 cost.
 **Verified facts this implementation relies on** (see the spec file for
 the full schema):
 - Base URL `https://data.rtt.io`, bearer-token auth (`Authorization:
-  Bearer <token>`).
+  Bearer <token>`). The token you are given is a long-life **refresh**
+  token: `GET /api/get_access_token` returns an access token valid for about
+  20 minutes (verified 2026-12-07), and the app exchanges it.
 - `/gb-nr/location?code=<CRS>&timeFrom=<ISO8601>` — a departure board:
   one `NetworkRailLocationLineUpObject` per service, with *only that
   station's* temporal data, not the full calling pattern.
@@ -59,6 +61,13 @@ the full schema):
   still deliberately throws rather than guess at an endpoint that doesn't exist.
 - `GeographicLocation` has no coordinates — GPS lat/lon comes from that
   same station dataset (`StationDirectory`), not from RTT.
+- `uniqueIdentity` is `gb-nr:<identity>:<date>` on a board, but
+  `/gb-nr/service` takes `<identity>:<date>` (the `gb-nr:` prefix is dropped).
+- Live times carry no UTC offset and are read as Europe/London local time.
+  This can only be proven on a British Summer Time date (see the Stage 6 gates).
+- Board `origin` / `destination` entries carry no `shortCodes`.
+- Rate limits: 10 a minute, 100 an hour, 1,000 a day, 10,000 a week, reported
+  in `X-RateLimit-*` headers, with `Retry-After` on a 429.
 
 Production migration target once the RTT integration is proven out:
 National Rail's Darwin feed via the National Rail Data Portal (free
@@ -171,17 +180,22 @@ Poll interval: roughly every 30–60s while a journey is active.
    paths behave as in §5. A simulator or emulator result is not a pass. Also
    fixed: the Android tracker `cancel()` is guarded, and `start()` after
    `stop()` is a no-op on both platforms.
-4. UI build — built; checked in demo mode and on the iOS simulator; not run against live RTT data. Core screens on both
+4. UI build — built; checked in demo mode and on the iOS simulator. The token exchange, service identity and time parsing were checked against real RTT responses on 2026-12-07 (read-only) and are fixture-tested on both platforms; the foreground field run on a phone (`docs/field-test.md`) is **pending**, it has not been run; Android unseen. Core screens on both
    platforms (home with nearest station, confirm, tracking with a route strip, ringing, ended, settings) in a
    dark and a light theme (orange `#F36509`, near-black `#201D1C`, teal `#015D67`; Anton and Doto fonts), a
    debug demo mode needing no token, and screenshots in `docs/ui-screenshots/`. The Android screens compiled,
    passed tests and lint, but were never seen (no emulator), so there are no Android screenshots yet. Not done:
-   a live check against RTT (no token yet), alarm delivery (the iOS ring signal, the AlarmKit button text and
+   the foreground field run against live RTT data on a phone (pending), alarm delivery (the iOS ring signal, the AlarmKit button text and
    tint and the Settings test alarm are unit-tested but not checked on a device), and background tracking (Stage 5). The lead-time ruler picks any whole minute from 1 to 30 (a follow-up to Stage 4): the iOS ruler and its four screenshots were seen in the simulator; the Android ruler was compiled and unit-tested only, never seen.
 4b. Map screen — own spec: the route map from the UX reference, with its attribution, once a map
    library is chosen.
 5. Background-reliability hardening — dedicated stage; this is the #1
    failure mode across every competitor found in research.
-6. Closed beta (TestFlight / Play internal testing).
+6. Closed beta (TestFlight / Play internal testing). Release gates, all open:
+   - a live capture of a board and a service on a British Summer Time date (the 2026-12-07 captures are GMT, so the offset-less local-time rule is not yet proven against BST);
+   - honour `Retry-After` and adapt the poll cadence (a session is about 80 requests an hour against a 100 an hour limit);
+   - a backend proxy, so no RTT token ships in the app;
+   - the commercial agreement with Realtime Trains, and credit to them in the app;
+   - a check of the fixture terms (the live-derived fixtures are checked into the repo).
 7. Store submission (AlarmKit review on iOS; exact-alarm category
    qualification on Android).

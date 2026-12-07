@@ -233,4 +233,23 @@ final class JourneyMonitorTests: XCTestCase {
         let h = MonitorHarness(boarding: "XXX")
         XCTAssertEqual(h.start(happy()), [.etaChanged(oldEta: nil, newEta: t("08:52:00"), fireAt: t("08:42:00"))])
     }
+
+    func testOffsetLessCancelledServiceBehavesLikeTheZVersion() throws {
+        let h = MonitorHarness()
+        h.start(happy())
+        let cancelled = try ServiceBuilder.loadFixture("gb-nr-service-cancelled-local")
+
+        XCTAssertEqual(h.poll(cancelled), [.serviceCancelled(at: h.now)])
+        XCTAssertEqual(h.poll(cancelled), [])
+        XCTAssertEqual(h.cancelCount, 0)
+    }
+
+    func testOffsetLessDestinationDroppedBehavesLikeTheZVersion() throws {
+        let h = MonitorHarness()
+        h.start(happy())
+        let dropped = try ServiceBuilder.loadFixture("gb-nr-service-destination-dropped-local")
+
+        XCTAssertEqual(h.poll(dropped), [.destinationLost(at: h.now)])
+        XCTAssertEqual(h.poll(dropped), [])
+    }
 }

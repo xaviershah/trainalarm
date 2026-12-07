@@ -268,4 +268,25 @@ class JourneyMonitorTest {
         val h = MonitorHarness(boarding = "XXX")
         assertEquals(listOf(etaChanged(null, "08:52:00", "08:42:00")), h.start(happy()))
     }
+
+    @Test
+    fun offsetLessCancelledServiceBehavesLikeTheZVersion() {
+        val h = MonitorHarness()
+        h.start(happy())
+        val cancelled = ServiceBuilder.loadFixture("gb-nr-service-cancelled-local")
+
+        assertEquals(listOf<TrackerEvent>(TrackerEvent.ServiceCancelled(h.now.plusSeconds(45))), h.poll(cancelled))
+        assertEquals(emptyList<TrackerEvent>(), h.poll(cancelled))
+        assertEquals(0, h.cancelCount)
+    }
+
+    @Test
+    fun offsetLessDestinationDroppedBehavesLikeTheZVersion() {
+        val h = MonitorHarness()
+        h.start(happy())
+        val dropped = ServiceBuilder.loadFixture("gb-nr-service-destination-dropped-local")
+
+        assertEquals(listOf<TrackerEvent>(TrackerEvent.DestinationLost(h.now.plusSeconds(45))), h.poll(dropped))
+        assertEquals(emptyList<TrackerEvent>(), h.poll(dropped))
+    }
 }

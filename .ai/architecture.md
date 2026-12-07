@@ -25,11 +25,11 @@ One folder/package per architectural layer, identical on both platforms:
 | Layer | iOS | Android | Stage |
 |---|---|---|---|
 | Data model (`Station`, `Stop`, `Service`, `Journey`) | `Models/` | `model/` | 1 (done) |
-| Rail data (`TrainDataProvider` + `RttProvider`) | `Providers/` | `provider/` | 1 (done) |
+| Rail data (`TrainDataProvider` + `RttProvider`, which gets its bearer token from an `AccessTokenSource`) | `Providers/` | `provider/` | 1 (done) |
 | Station directory (`StationDirectory`: CRS lookup, name search) | `Providers/` | `provider/` | done |
 | Tracking, ETA, live-change logic | `Tracking/` | `tracking/` | 2 (done) |
 | Alarm delivery (`AlarmKitScheduler` / `ExactAlarmScheduler` behind `AlarmScheduler`; Android device test pending) | `Alarm/` | `alarm/` | 3 |
-| UI: screens, `SessionModel`, theme, composition root (`AppEnvironment`) | `App/`, `App/UI/`, `App/Theme/` | package root, `ui/`, `theme/` | 4 (done) |
+| UI: screens, `SessionModel`, theme, composition root (`AppEnvironment`), debug-only `FieldLog` and its decorators (Android: `fieldlog/`) | `App/`, `App/UI/`, `App/Theme/` | package root, `ui/`, `theme/` | 4 (done) |
 
 A new feature is built on **both** platforms, in the matching layer.
 
@@ -54,6 +54,8 @@ A new feature is built on **both** platforms, in the matching layer.
 - **Dependency injection.** Constructor injection and one composition root per platform
   (`AppEnvironment`), which builds the real app or, in debug builds only, the demo app.
   No DI framework.
+- **Field log.** The debug-only `FieldLog` is fed at injected seams (decorators around the provider, the tracker events,
+  location fixes and the alarm scheduler), so no tracking or provider logic knows about it. Release builds never create one.
 - **Station search** runs on `StationDirectory` through `DirectoryBackedProvider`, which
   also gives RTT's stations their real coordinates. `RttProvider.searchStations` stays unwired.
 

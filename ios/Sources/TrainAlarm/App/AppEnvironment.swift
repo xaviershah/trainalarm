@@ -40,11 +40,37 @@ struct AppEnvironment {
         }
         #endif
 
-        let base: TrainDataProvider = token.map { RttProvider(accessToken: $0) } ?? UnavailableProvider()
+        #if DEBUG
+        let fieldLog: FieldLogSink? = FieldLog.shared
+        #else
+        let fieldLog: FieldLogSink? = nil
+        #endif
+        var tokens: AccessTokenSource? = token.map { refresh in
+            RttAccessTokenSource(refreshToken: refresh, onEvent: { event in fieldLog?.log(event) })
+        }
+        #if DEBUG
+        if arguments.contains("-trainalarm-expire-access-token"), let inner = tokens {
+            tokens = FirstTokenInvalidSource(base: inner)
+        }
+        #endif
+        let rtt = tokens.map { source in
+            RttProvider(tokens: source,
+                        onResponse: { info in fieldLog?.log(FieldLogFormat.http(info)) },
+                        onNote: { note in fieldLog?.log(note) })
+        }
+        var base: TrainDataProvider = rtt ?? UnavailableProvider()
+        var locationSource: LocationSource = location
+        var alarms: AlarmScheduler = AlarmKitScheduler(client: SystemAlarmKitClient())
+        if let fieldLog {
+            base = LoggingProvider(base: base, log: fieldLog)
+            locationSource = LoggingLocationSource(base: location, log: fieldLog)
+            alarms = LoggingScheduler(base: alarms, log: fieldLog)
+        }
         let model = SessionModel(
             provider: DirectoryBackedProvider(base: base, directory: directory),
-            scheduler: AlarmKitScheduler(client: SystemAlarmKitClient()), directory: directory, location: location,
-            clock: clock, permissions: SystemPermissions(), settings: settings, locationControl: location)
+            scheduler: alarms, directory: directory, location: locationSource,
+            clock: clock, permissions: SystemPermissions(), settings: settings, locationControl: location,
+            onTrackerEvent: fieldLog.map { sink in { event in sink.log(FieldLogFormat.event(event)) } })
         return AppEnvironment(model: model, settings: settings, liveDataSetUp: token != nil, isDemo: false,
                               opensSettings: false, applyScenario: nil)
     }

@@ -77,5 +77,7 @@ fun DevAlarmScreen(refreshKey: Int) {
             Button(onClick = { context.startActivity(intent) }) { Text("Open full-screen settings") }
         }
         Text(status)
+        Button(onClick = { com.trainalarm.app.fieldlog.FieldLogEntry.share(context) }) { Text("Share field log") }
+        Button(onClick = { com.trainalarm.app.fieldlog.FieldLogEntry.clear(context) }) { Text("Clear field log") }
     }
 }
