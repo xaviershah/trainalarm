@@ -34,8 +34,9 @@ mode that needs no RTT token. The iOS screens were seen in the simulator and
 have screenshots in `docs/ui-screenshots/ios/`. The Android screens compiled and
 passed unit tests and lint but have never been seen on an emulator or device, so
 there are no Android screenshots yet. The token exchange, service identity and time
-parsing were checked against real RTT responses (read-only) and are fixture-tested, but the
-foreground field run on a phone (`docs/field-test.md`) is pending, no alarm delivery was
+parsing were checked against real RTT responses (read-only) and are fixture-tested, and the
+foreground field run on an iPhone against live RTT data (`docs/field-test.md`) passed on
+2026-12-07 except the GPS-pace estimate, which needs the user moving. No alarm delivery was
 checked by Stage 4, and the map is Stage 4b.
 See `docs/spec.md` §8 for the full stage list.
 
