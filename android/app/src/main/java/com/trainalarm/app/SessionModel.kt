@@ -41,7 +41,9 @@ class SessionModel(
     private val settings: SettingsStore,
     private val scope: CoroutineScope,
     private val onAlarmError: (String, Throwable) -> Unit = { _, _ -> },
-    private val locationControl: LocationControl? = null
+    private val locationControl: LocationControl? = null,
+    /** Sees every tracker event before the phase guard (the field log). */
+    private val onTrackerEvent: ((TrackerEvent) -> Unit)? = null
 ) {
     var phase: SessionPhase by mutableStateOf(SessionPhase.Selecting)
         private set
@@ -318,6 +320,7 @@ class SessionModel(
      * nothing, and events after the session ended are ignored.
      */
     suspend fun handle(event: TrackerEvent) {
+        onTrackerEvent?.invoke(event)
         if (phase != SessionPhase.Tracking && phase != SessionPhase.Ringing) return
         when (event) {
             is TrackerEvent.EtaChanged -> display = display.copy(

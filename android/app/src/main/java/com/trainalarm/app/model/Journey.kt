@@ -15,7 +15,12 @@ data class Journey(
         require(stops.isNotEmpty()) { "A journey must have at least one stop." }
     }
 
-    /** Null if the destination has dropped out of the calling pattern (diversion/cancellation) - see docs/spec.md §4. */
+    /**
+     * Null if the destination has dropped out of the calling pattern (diversion/cancellation) - see docs/spec.md §4.
+     * Live board rows carry no `shortCodes` on origin/destination, so `Station.id` is the place description there
+     * and this property would be null for a board row; the tracker is unaffected because it keys on the stops of
+     * the full service response.
+     */
     val destinationStop: Stop?
         get() = stops.lastOrNull { it.station.id == destination.id }
 }

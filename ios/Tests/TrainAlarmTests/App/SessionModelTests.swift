@@ -47,7 +47,7 @@ final class SessionModelTests: XCTestCase {
     override func setUp() { suite = "session-test-\(UUID().uuidString)" }
     override func tearDown() { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
 
-    private func makeHarness(now: String = "07:00:00") throws -> Harness {
+    private func makeHarness(now: String = "07:00:00", onTrackerEvent: ((TrackerEvent) -> Void)? = nil) throws -> Harness {
         let directory = try StationDirectory.parse(Data(directoryJSON.utf8))
         let provider = ScriptedProvider()
         provider.board = .success([ServiceBuilder.happyPath()])
@@ -56,7 +56,8 @@ final class SessionModelTests: XCTestCase {
         let permissions = FakePermissions()
         let settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
         let model = SessionModel(provider: provider, scheduler: scheduler, directory: directory,
-                                 location: FakeLocationSource(), clock: clock, permissions: permissions, settings: settings)
+                                 location: FakeLocationSource(), clock: clock, permissions: permissions, settings: settings,
+                                 onTrackerEvent: onTrackerEvent)
         return Harness(model: model, provider: provider, scheduler: scheduler, clock: clock, permissions: permissions,
                        settings: settings, wat: directory.station(crs: "WAT")!, bsk: directory.station(crs: "BSK")!)
     }
@@ -625,5 +626,13 @@ final class SessionModelTests: XCTestCase {
         XCTAssertTrue(h.model.display.feedLost)
         XCTAssertEqual(h.model.display.lastGoodAt, t("08:01:00"))
         await h.model.imOff()
+    }
+
+    func testEveryTrackerEventIsReportedToTheHookEvenWhenTheModelIgnoresIt() async throws {
+        var seen: [TrackerEvent] = []
+        let h = try makeHarness(onTrackerEvent: { seen.append($0) })
+        let event = TrackerEvent.destinationLost(at: ServiceBuilder.time("07:10:00"))
+        await h.model.handle(event)          // phase is .selecting: the model ignores it, the hook still sees it
+        XCTAssertEqual(seen, [event])
     }
 }

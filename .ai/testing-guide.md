@@ -57,6 +57,10 @@ python3 -m unittest discover -s tools/stations -p "test_*.py" -v
 - **Provider network tests** use no mocking library: iOS passes an ephemeral
   `URLSession` whose `protocolClasses` is a `URLProtocol` stub
   (`StubURLProtocol`) to `RttProvider`; Android passes a fake `HttpTransport`.
+- **Live fixtures** (`gb-nr-live-*.json`, `rtt-local-times.json`) come from real RTT responses (read-only captures),
+  also on both platforms. The scripted transports queue several replies and record the requests: iOS
+  `StubURLProtocol.script` / `.requests` / `.delay`, Android `ScriptedTransport`.
+- **The field test is manual, on a real phone** (`docs/field-test.md`). A simulator result is not a pass.
 - **Tracker tests** use hand-written fakes only: `FakeClock`, `FakeProvider`,
   `FakeAlarmScheduler`, `FakeLocationSource`, with `ServiceBuilder` scripting poll
   sequences (from the shared fixtures or built to match them). The pure

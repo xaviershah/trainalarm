@@ -64,7 +64,7 @@ class SessionModelTest {
         override fun putInt(key: String, value: Int) { map[key] = value }
     }
 
-    private class Harness(scope: CoroutineScope, now: String) {
+    private class Harness(scope: CoroutineScope, now: String, onTrackerEvent: ((TrackerEvent) -> Unit)? = null) {
         val directory = StationDirectory.parse(
             """[{"crs":"WAT","name":"London Waterloo","lat":51.5031,"lon":-0.1132},{"crs":"WOK","name":"Woking","lat":51.3189,"lon":-0.5569},{"crs":"BSK","name":"Basingstoke","lat":51.2686,"lon":-1.0872}]"""
         )
@@ -73,12 +73,22 @@ class SessionModelTest {
         val clock = FakeClock(ServiceBuilder.time(now))
         val permissions = FakePermissions()
         val settings = SettingsStore(MemoryKeyValues())
-        val model = SessionModel(provider, scheduler, directory, FakeLocationSource(), clock, permissions, settings, scope)
+        val model = SessionModel(provider, scheduler, directory, FakeLocationSource(), clock, permissions, settings, scope,
+            onTrackerEvent = onTrackerEvent)
         val wat = directory.station("WAT")!!
         val bsk = directory.station("BSK")!!
     }
 
-    private fun run(now: String = "07:00:00", block: suspend Harness.() -> Unit) = runBlocking<Unit> { Harness(this, now).block() }
+    private fun run(now: String = "07:00:00", onTrackerEvent: ((TrackerEvent) -> Unit)? = null, block: suspend Harness.() -> Unit) =
+        runBlocking<Unit> { Harness(this, now, onTrackerEvent).block() }
+
+    @Test
+    fun everyTrackerEvent_isReportedToTheHookEvenWhenTheModelIgnoresIt() {
+        val seen = mutableListOf<TrackerEvent>()
+        val event = TrackerEvent.DestinationLost(ServiceBuilder.time("07:10:00"))
+        run(onTrackerEvent = { seen.add(it) }) { model.handle(event) }   // phase is Selecting: ignored by the model
+        assertEquals(listOf<TrackerEvent>(event), seen)
+    }
 
     /** Picks WAT to BSK, loads the board, and chooses the first train. */
     private suspend fun Harness.confirmed(lead: Int? = 15) {

@@ -14,7 +14,7 @@
 | Concurrency | `async`/`await` |
 | UI state | `@Observable` `SessionModel`; settings in `UserDefaults` |
 | Fonts | Anton and Doto (SIL OFL 1.1), bundled in `Sources/TrainAlarm/Resources/Fonts`; the Doto runtime name is `Doto-Black_Bold` |
-| Secrets | Optional gitignored `ios/Config/Secrets.xcconfig`, applied to the Debug configuration only and read through Info.plist (`RTTAccessToken`) |
+| Secrets | Optional gitignored `ios/Config/Secrets.xcconfig`, applied to the Debug configuration only and read through Info.plist (`RTTAccessToken`); the value is the long-life RTT **refresh** token |
 
 ## Android
 
@@ -29,7 +29,7 @@
 | Concurrency | Kotlin coroutines 1.9.0 |
 | UI state | Compose state in `SessionModel`; settings in `SharedPreferences` |
 | Fonts | Anton and Doto (variable font at weight 700, SIL OFL 1.1) in `res/font` |
-| Secrets | Optional `rtt.accessToken` in gitignored `local.properties`, as `BuildConfig.RTT_ACCESS_TOKEN` in the `debug` build type only (`release` is empty) |
+| Secrets | Optional `rtt.accessToken` in gitignored `local.properties`, as `BuildConfig.RTT_ACCESS_TOKEN` in the `debug` build type only (`release` is empty); the value is the long-life RTT **refresh** token |
 
 ## Tooling
 
@@ -42,6 +42,10 @@
 - **RTT token handling.** The token is build-time config for the developer's own devices only, and only debug builds read it. RTT's
   terms forbid shipping it inside a distributed app, so a backend proxy is needed before any beta.
   Demo mode (debug builds) needs no token. Demo code is not in release builds.
+- **RTT token exchange.** The configured token is a refresh token. `GET /api/get_access_token` returns an access token valid
+  for about 20 minutes; the provider asks an `AccessTokenSource` for it and, on a 401, invalidates it and retries once.
+- **RTT rate limits:** 10 a minute, 100 an hour, 1,000 a day, 10,000 a week (`X-RateLimit-*` headers, `Retry-After` on a 429).
+  A tracking session is about 80 requests an hour.
 - CI: GitHub Actions (`macos-15` for iOS, `ubuntu-latest` + JDK 17 for Android).
 
 ## Error handling
@@ -65,6 +69,9 @@ The Android tracker reports a failed alarm cancel through an injectable
 `onAlarmError` callback, which the Stage 4 composition root wires to `Log.e`.
 A failed alarm schedule is not logged: it surfaces as the "alarm not set" state
 in the app (`TrackingDisplay.alarmNotSet`).
+
+Debug builds also keep a `FieldLog` for the field test (`docs/field-test.md`): append-through, newest 500 lines,
+redacted, and it records no token, query string or position. Release builds never create one.
 
 ## TBD
 

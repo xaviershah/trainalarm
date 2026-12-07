@@ -4,13 +4,24 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.trainalarm.app.alarm.AlarmEvents
+import com.trainalarm.app.alarm.AlarmScheduler
+import com.trainalarm.app.fieldlog.FieldLogEntry
+import com.trainalarm.app.fieldlog.FieldLogFormat
+import com.trainalarm.app.fieldlog.LoggingLocationSource
+import com.trainalarm.app.fieldlog.LoggingProvider
+import com.trainalarm.app.fieldlog.LoggingScheduler
+import com.trainalarm.app.tracking.LocationSource
+import com.trainalarm.app.tracking.TrackerEvent
 import com.trainalarm.app.alarm.ExactAlarmScheduler
 import com.trainalarm.app.alarm.SystemExactAlarmGateway
 import com.trainalarm.app.demo.DemoEntry
 import com.trainalarm.app.model.Service
 import com.trainalarm.app.model.Station
+import com.trainalarm.app.provider.AccessTokenSource
 import com.trainalarm.app.provider.DirectoryBackedProvider
+import com.trainalarm.app.provider.FirstTokenInvalidSource
 import com.trainalarm.app.provider.ProviderError
+import com.trainalarm.app.provider.RttAccessTokenSource
 import com.trainalarm.app.provider.RttProvider
 import com.trainalarm.app.provider.StationDirectory
 import com.trainalarm.app.provider.TrainDataProvider
@@ -66,14 +77,32 @@ class AppEnvironment private constructor(
                 return AppEnvironment(demo.model, settings, prompter, true, true, demo.opensSettings, onceOnly(demo.apply))
             }
             val location = PlatformLocationSource(context)
-            val base: TrainDataProvider = token?.let { RttProvider(it) } ?: UnavailableProvider()
+            val fieldLog = FieldLogEntry.create(context)
+            var tokens: AccessTokenSource? = token?.let { refresh ->
+                RttAccessTokenSource(refresh, onEvent = { event -> fieldLog?.log(event) })
+            }
+            if (tokens != null && FieldLogEntry.expireFirstAccessToken(context)) tokens = FirstTokenInvalidSource(tokens)
+            val rtt = tokens?.let { source ->
+                RttProvider(source,
+                    onResponse = { info -> fieldLog?.log(FieldLogFormat.http(info)) },
+                    onNote = { note -> fieldLog?.log(note) })
+            }
+            var base: TrainDataProvider = rtt ?: UnavailableProvider()
+            var locationSource: LocationSource = location
+            var alarms: AlarmScheduler = ExactAlarmScheduler(SystemExactAlarmGateway(context))
+            if (fieldLog != null) {
+                base = LoggingProvider(base, fieldLog)
+                locationSource = LoggingLocationSource(location, fieldLog)
+                alarms = LoggingScheduler(alarms, fieldLog)
+            }
             val model = SessionModel(
                 provider = DirectoryBackedProvider(base, directory),
-                scheduler = ExactAlarmScheduler(SystemExactAlarmGateway(context)),
-                directory = directory, location = location, clock = SystemTrackerClock(),
+                scheduler = alarms,
+                directory = directory, location = locationSource, clock = SystemTrackerClock(),
                 permissions = SystemPermissions(AndroidPermissionPlatform(context, prompter), KeyValuesAskedStore(keyValues)),
                 settings = settings, scope = scope, locationControl = location.asControl(),
-                onAlarmError = { message, error -> Log.e("TrainAlarm", message, error) }
+                onAlarmError = { message, error -> Log.e("TrainAlarm", message, error) },
+                onTrackerEvent = fieldLog?.let { sink -> { event: TrackerEvent -> sink.log(FieldLogFormat.event(event)) } }
             )
             scope.launch { AlarmEvents.ringing.collect { if (it) model.alarmRang() } }
             return AppEnvironment(model, settings, prompter, token != null, false, false, null)

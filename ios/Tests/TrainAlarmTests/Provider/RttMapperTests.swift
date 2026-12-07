@@ -103,6 +103,35 @@ final class RttMapperTests: XCTestCase {
         XCTAssertNil(service.journey.destinationStop)
     }
 
+    func testLiveBoardMapsToRealDates() throws {
+        let json = try loadFixture("gb-nr-live-board")
+        let kgx = Station(id: "KGX", name: "London Kings Cross", latitude: 0, longitude: 0)
+        let services = (json["services"] as! [[String: Any]]).map { try! RttMapper.serviceSummary($0, atStation: kgx) }
+        XCTAssertEqual(services.count, 8)
+        for service in services {
+            let stop = service.journey.stops[0]
+            XCTAssertTrue(stop.scheduledArrival != nil || stop.scheduledDeparture != nil, "no scheduled time for \(service.id)")
+        }
+    }
+
+    func testLiveBoardOriginAndDestinationHaveNoCrsSoIdIsTheDescription() throws {
+        let json = try loadFixture("gb-nr-live-board")
+        let first = (json["services"] as! [[String: Any]])[0]
+        let kgx = Station(id: "KGX", name: "London Kings Cross", latitude: 0, longitude: 0)
+        let service = try RttMapper.serviceSummary(first, atStation: kgx)
+        XCTAssertEqual(service.journey.destination.id, service.journey.destination.name)   // V7: no shortCodes on live board rows
+        XCTAssertTrue(service.id.hasPrefix("gb-nr:"))
+    }
+
+    func testLiveServiceMapsStopsWithCrsCodesAndRealDates() throws {
+        let json = try loadFixture("gb-nr-live-service")
+        let service = try RttMapper.fullService(json["service"] as! [String: Any])
+        XCTAssertEqual(service.journey.stops.count, 3)
+        XCTAssertEqual(service.journey.stops.last?.station.id, "KGX")
+        XCTAssertNotNil(service.journey.stops.first?.scheduledDeparture)
+        XCTAssertNotNil(service.journey.stops.last?.scheduledArrival)
+    }
+
     private func fullService(_ name: String) throws -> Service {
         let fixture = try loadFixture(name)
         return try RttMapper.fullService(fixture["service"] as! [String: Any])
@@ -233,5 +262,56 @@ final class RttMapperTests: XCTestCase {
                 return XCTFail("expected malformed, got \(error)")
             }
         }
+    }
+
+    func testSharedLocalTimeTableGivesTheSameInstantsOnBothPlatforms() throws {
+        let table = try loadFixture("rtt-local-times")["cases"] as! [[String: Any]]
+        let iso = ISO8601DateFormatter()
+        for row in table {
+            let input = row["input"] as! String
+            let parsed = RttMapper.parseTime(input)
+            if let expected = row["utc"] as? String {
+                XCTAssertEqual(parsed, iso.date(from: expected), "input \(input)")
+            } else {
+                XCTAssertNil(parsed, "input \(input) should not parse")
+            }
+        }
+    }
+
+    func testOffsetLessVariantReadsSeptemberTimesAsBritishSummerTime() throws {
+        let z = try RttMapper.fullService(try loadFixture("gb-nr-service-cancelled")["service"] as! [String: Any])
+        let local = try RttMapper.fullService(try loadFixture("gb-nr-service-cancelled-local")["service"] as! [String: Any])
+        XCTAssertEqual(z.journey.stops.count, local.journey.stops.count)
+        for (a, b) in zip(z.journey.stops, local.journey.stops) {
+            if let arrival = a.scheduledArrival { XCTAssertEqual(b.scheduledArrival, arrival.addingTimeInterval(-3600)) }
+            if let departure = a.scheduledDeparture { XCTAssertEqual(b.scheduledDeparture, departure.addingTimeInterval(-3600)) }
+        }
+    }
+
+    func testTimesLookShiftedWhenFewerThanHalfFallInsideTheWindow() {
+        let from = ISO8601DateFormatter().date(from: "2026-12-07T14:36:41Z")!
+        let to = from.addingTimeInterval(3600)
+        let inside = [10, 20, 40].map { from.addingTimeInterval(Double($0) * 60) }
+        let early = [-70, -80, -90, 30].map { from.addingTimeInterval(Double($0) * 60) }
+        XCTAssertFalse(RttMapper.timesLookShifted(inside, from: from, to: to))
+        XCTAssertTrue(RttMapper.timesLookShifted(early, from: from, to: to))      // only 1 of 4 inside: suspect
+        XCTAssertFalse(RttMapper.timesLookShifted(Array(early.prefix(2)), from: from, to: to))   // fewer than 3 times: never suspect
+        XCTAssertFalse(RttMapper.timesLookShifted([from.addingTimeInterval(-20 * 60)] + inside, from: from, to: to))   // a delayed train only
+    }
+
+    func testTheLiveBoardIsFlaggedWhenEveryTimeIsShiftedByAnHourEitherWay() throws {
+        let json = try loadFixture("gb-nr-live-board")
+        let window = try XCTUnwrap(json["query"] as? [String: Any])
+        let from = try XCTUnwrap(RttMapper.parseTime(window["timeFrom"] as? String))
+        let to = try XCTUnwrap(RttMapper.parseTime(window["timeTo"] as? String))
+        let kgx = Station(id: "KGX", name: "London Kings Cross", latitude: 0, longitude: 0)
+        let times = try (json["services"] as! [[String: Any]]).compactMap { row -> Date? in
+            let stop = try RttMapper.serviceSummary(row, atStation: kgx).journey.stops.first
+            return stop?.scheduledArrival ?? stop?.scheduledDeparture
+        }
+        XCTAssertEqual(times.count, 8)
+        XCTAssertFalse(RttMapper.timesLookShifted(times, from: from, to: to))
+        XCTAssertTrue(RttMapper.timesLookShifted(times.map { $0.addingTimeInterval(-3600) }, from: from, to: to))
+        XCTAssertTrue(RttMapper.timesLookShifted(times.map { $0.addingTimeInterval(3600) }, from: from, to: to))
     }
 }

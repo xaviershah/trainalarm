@@ -37,8 +37,8 @@ Run `git diff --cached` and scan for anything that looks like a token before eve
 ## CI
 
 Pushing a branch that touches `ios/**` or `android/**` runs that platform's GitHub
-Actions workflow. Check it passes before calling a branch done. CI is the only place
-iOS tests run until Xcode is installed locally.
+Actions workflow. Check it passes before calling a branch done. iOS tests run locally
+(with Xcode) and in CI; CI is the cross-check (commands in `.ai/testing-guide.md`).
 
 ## CHANGELOG
 

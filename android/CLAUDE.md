@@ -12,6 +12,7 @@ Kotlin, Jetpack Compose, Gradle Kotlin DSL (`.kts`). Package root:
 - One package per architectural layer (`model`, `provider`, `tracking`,
   `alarm`, and UI directly under `app`) — matches the stages in
   ../docs/spec.md §8, don't reorganise without updating that doc too.
+- `fieldlog` holds the debug-only field log (iOS keeps the same code in `App/`); release builds never create one.
 - `TrainDataProvider` is an interface in `provider/`; the RTT
   implementation is a separate class implementing it — keep call sites
   depending on the interface, never the concrete RTT type, per the

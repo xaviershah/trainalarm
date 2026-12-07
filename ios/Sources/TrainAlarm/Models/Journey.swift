@@ -21,6 +21,9 @@ struct Journey: Equatable {
     }
 
     /// Nil if the destination has dropped out of the calling pattern (diversion/cancellation) - see docs/spec.md §4.
+    /// Live board rows carry no `shortCodes` on origin/destination, so `Station.id` is the place description there
+    /// and this property would be nil for a board row; the tracker is unaffected because it keys on the stops of
+    /// the full service response.
     var destinationStop: Stop? {
         stops.last { $0.station.id == destination.id }
     }

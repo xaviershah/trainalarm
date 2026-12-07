@@ -1,0 +1,165 @@
+{
+  "systemStatus": {
+    "realtimeNetworkRail": "OK",
+    "rttCore": "OK"
+  },
+  "query": {
+    "uniqueIdentity": "gb-nr:G77010:2026-12-07",
+    "detailed": false
+  },
+  "service": {
+    "scheduleMetadata": {
+      "uniqueIdentity": "gb-nr:G77010:2026-12-07",
+      "namespace": "gb-nr",
+      "identity": "G77010",
+      "departureDate": "2026-12-07",
+      "operator": {
+        "code": "GN",
+        "name": "Great Northern"
+      },
+      "modeType": "TRAIN",
+      "inPassengerService": true,
+      "trainReportingIdentity": "1T33"
+    },
+    "locations": [
+      {
+        "temporalData": {
+          "departure": {
+            "scheduleInternal": "2026-12-07T12:45:00",
+            "scheduleAdvertised": "2026-12-07T12:45:00",
+            "realtimeActual": "2026-12-07T12:45:00",
+            "realtimeInternalLateness": 0,
+            "realtimeAdvertisedLateness": 0,
+            "isCancelled": false
+          },
+          "scheduledCallType": "ADVERTISED_PICK_UP",
+          "realtimeCallType": "ADVERTISED_PICK_UP",
+          "displayAs": "CALL",
+          "isInterpolated": false
+        },
+        "locationMetadata": {
+          "platform": {
+            "planned": "2",
+            "actual": "2"
+          },
+          "line": {
+            "actual": "UDK"
+          },
+          "numberOfVehicles": 8,
+          "allocationIndex": 0
+        },
+        "location": {
+          "namespace": "gb-nr",
+          "description": "Kings Lynn",
+          "shortCodes": [
+            "KLN"
+          ],
+          "longCodes": [
+            "KLYNN"
+          ]
+        }
+      },
+      {
+        "temporalData": {
+          "arrival": {
+            "scheduleInternal": "2026-12-07T13:26:00",
+            "scheduleAdvertised": "2026-12-07T13:26:00",
+            "realtimeActual": "2026-12-07T13:26:00",
+            "realtimeInternalLateness": 0,
+            "realtimeAdvertisedLateness": 0,
+            "isCancelled": false
+          },
+          "departure": {
+            "scheduleInternal": "2026-12-07T13:26:00",
+            "scheduleAdvertised": "2026-12-07T13:26:00",
+            "realtimeActual": "2026-12-07T13:27:00",
+            "realtimeInternalLateness": 0,
+            "realtimeAdvertisedLateness": 1,
+            "isCancelled": false
+          },
+          "scheduledCallType": "ADVERTISED_OPEN",
+          "realtimeCallType": "ADVERTISED_OPEN",
+          "displayAs": "CALL",
+          "isInterpolated": false
+        },
+        "locationMetadata": {
+          "platform": {
+            "actual": "1"
+          },
+          "numberOfVehicles": 8,
+          "allocationIndex": 0
+        },
+        "location": {
+          "namespace": "gb-nr",
+          "description": "Waterbeach",
+          "shortCodes": [
+            "WBC"
+          ],
+          "longCodes": [
+            "WATBECH"
+          ]
+        }
+      },
+      {
+        "temporalData": {
+          "arrival": {
+            "scheduleInternal": "2026-12-07T14:32:00",
+            "scheduleAdvertised": "2026-12-07T14:32:00",
+            "realtimeForecast": "2026-12-07T14:39:00",
+            "isCancelled": false
+          },
+          "scheduledCallType": "ADVERTISED_SET_DOWN",
+          "realtimeCallType": "ADVERTISED_SET_DOWN",
+          "displayAs": "CALL",
+          "isInterpolated": false
+        },
+        "locationMetadata": {
+          "platform": {
+            "planned": "9",
+            "forecast": "9"
+          },
+          "numberOfVehicles": 8,
+          "allocationIndex": 0
+        },
+        "location": {
+          "namespace": "gb-nr",
+          "description": "London Kings Cross",
+          "shortCodes": [
+            "KGX"
+          ],
+          "longCodes": [
+            "KNGX"
+          ]
+        }
+      }
+    ],
+    "origin": [
+      {
+        "location": {
+          "description": "Kings Lynn",
+          "longCodes": [
+            "KLYNN"
+          ]
+        },
+        "temporalData": {
+          "scheduleInternal": "2026-12-07T12:45:00",
+          "scheduleAdvertised": "2026-12-07T12:45:00"
+        }
+      }
+    ],
+    "destination": [
+      {
+        "location": {
+          "description": "London Kings Cross",
+          "longCodes": [
+            "KNGX"
+          ]
+        },
+        "temporalData": {
+          "scheduleInternal": "2026-12-07T14:32:00",
+          "scheduleAdvertised": "2026-12-07T14:32:00"
+        }
+      }
+    ]
+  }
+}
