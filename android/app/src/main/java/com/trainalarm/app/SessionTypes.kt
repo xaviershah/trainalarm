@@ -39,7 +39,9 @@ data class TrackingDisplay(
     val destinationDropped: Boolean = false,
     val cancelled: Boolean = false,
     /** True when the tracker could not schedule the alarm: the screen must say the alarm is NOT set. */
-    val alarmNotSet: Boolean = false
+    val alarmNotSet: Boolean = false,
+    /** True when location was off at start: there is no GPS backup if live data drops, and the screen says so. */
+    val locationOff: Boolean = false
 ) {
     /** Minutes late (positive) or early, rounded; null without both times. */
     val delayMinutes: Int?

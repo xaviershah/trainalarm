@@ -23,11 +23,16 @@ enum TrackingCards {
             cards.append(StateCard(tone: .error, title: "\(destination) is no longer on this route",
                                    detail: "The train has been diverted. Your alarm stays set. Check with station staff."))
         }
+        if d.locationOff {
+            cards.append(StateCard(tone: .warn, title: "Location is off",
+                                   detail: "There is no GPS backup if live data drops. Turn it on in Settings."))
+        }
         if d.rateLimited {
             cards.append(StateCard(tone: .plain, title: "Train data is busy", detail: "Too many requests. Retrying shortly."))
         } else if d.feedLost {
             let last = d.lastGoodAt.map { " Last good update \(TimeText.clock($0).plain)." } ?? ""
-            cards.append(StateCard(tone: .plain, title: "No live data", detail: "Using the timetable and your GPS.\(last)"))
+            let how = d.locationOff ? "Using the timetable only." : "Using the timetable and your GPS."
+            cards.append(StateCard(tone: .plain, title: "No live data", detail: "\(how)\(last)"))
         }
         if d.isEstimated {
             let how = d.estimateSource == .gpsPace ? "Worked out from your speed and position." : "Worked out from the last live update."

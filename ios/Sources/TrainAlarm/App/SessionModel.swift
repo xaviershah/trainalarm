@@ -191,7 +191,8 @@ final class SessionModel {
         self.tracker = tracker
         settings.setDefaultLeadMinutes(lead)
         let destination = Self.destinationStop(of: confirm.service, from: from.id, to: to.id)
-        display = TrackingDisplay(eta: destination?.bestArrival, scheduledArrival: destination?.scheduledArrival, alarmAt: alarmAt)
+        display = TrackingDisplay(eta: destination?.bestArrival, scheduledArrival: destination?.scheduledArrival, alarmAt: alarmAt,
+                                  locationOff: warnings.contains(.location))
         testAlarm = .idle
         phase = .tracking
         eventTask = Task { [weak self] in

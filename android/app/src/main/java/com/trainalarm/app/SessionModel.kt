@@ -234,7 +234,8 @@ class SessionModel(
         display = TrackingDisplay(
             eta = destination?.bestArrival,
             scheduledArrival = destination?.scheduledArrival,
-            alarmAt = alarmAt
+            alarmAt = alarmAt,
+            locationOff = warnings.contains(PermissionKind.LOCATION)
         )
         testAlarm = TestAlarmState.Idle
         phase = SessionPhase.Tracking

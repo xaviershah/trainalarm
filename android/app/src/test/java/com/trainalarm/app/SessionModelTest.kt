@@ -225,6 +225,24 @@ class SessionModelTest {
         model.start()
         assertEquals(SessionPhase.Tracking, model.phase)
         assertEquals(listOf(PermissionKind.LOCATION), model.permissionWarnings)
+        assertTrue(model.display.locationOff)
+        model.imOff()
+    }
+
+    @Test fun aGrantedLocationPermission_leavesTheNoticeOff() = run {
+        confirmed()
+        model.start()
+        assertFalse(model.display.locationOff)
+        model.imOff()
+    }
+
+    @Test fun theLocationNotice_survivesTrackerEvents() = run {
+        permissions.statuses[PermissionKind.LOCATION] = PermissionStatus.DENIED
+        confirmed()
+        model.start()
+        model.handle(TrackerEvent.FeedLost(null, FailureKind.Network))
+        assertTrue(model.display.locationOff)
+        assertTrue(model.display.feedLost)
         model.imOff()
     }
 

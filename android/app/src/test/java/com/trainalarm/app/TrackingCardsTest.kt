@@ -39,4 +39,26 @@ class TrackingCardsTest {
         assertEquals(StateCard.Tone.ERROR, TrackingCards.make(TrackingDisplay(alarmNotSet = true), "X")[0].tone)
         assertEquals(StateCard.Tone.INFO, TrackingCards.make(TrackingDisplay(isEstimated = true), "X")[0].tone)
     }
+
+    @Test fun locationOff_showsAWarningThatThereIsNoGpsBackup() {
+        val cards = TrackingCards.make(TrackingDisplay(locationOff = true), "Edinburgh")
+        assertEquals(listOf("Location is off"), cards.map { it.title })
+        assertEquals("There is no GPS backup if live data drops. Turn it on in Settings.", cards[0].detail)
+        assertEquals(StateCard.Tone.WARN, cards[0].tone)
+    }
+
+    @Test fun locationOffCard_sitsBetweenTheRouteCardsAndTheLiveDataCards() {
+        val d = TrackingDisplay(isEstimated = true, feedLost = true, locationOff = true, destinationDropped = true, cancelled = true, alarmNotSet = true)
+        assertEquals(
+            listOf("Your alarm is NOT set", "Train cancelled", "Edinburgh is no longer on this route", "Location is off", "No live data", "Estimated arrival"),
+            titles(d)
+        )
+    }
+
+    @Test fun noLiveData_doesNotPromiseGpsWhenLocationIsOff() {
+        val card = TrackingCards.make(
+            TrackingDisplay(feedLost = true, locationOff = true, lastGoodAt = Instant.parse("2026-09-13T08:00:00Z")), "Edinburgh"
+        )[1]   // [0] is the Location is off card
+        assertEquals("Using the timetable only. Last good update 09:00.", card.detail)
+    }
 }
