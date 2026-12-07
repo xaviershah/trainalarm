@@ -110,8 +110,9 @@ simpler route and is kept.
 ### 4.3 Times without an offset (`RttMapper`)
 
 `parseTime` accepts three forms: with `Z`, with an offset, and with no offset. The last
-is read as local time in the `Europe/London` timezone (U1). Fractional seconds stay
-supported. Both platforms must give identical instants, pinned by one shared table of
+is read as local time in the `Europe/London` timezone (U1), and only as whole seconds
+(`yyyy-MM-dd'T'HH:mm:ss`): a fraction or a missing seconds field is nil on both platforms,
+while times with `Z` or an offset keep accepting fractions. Both platforms must give identical instants, pinned by one shared table of
 input and expected UTC in the tests, covering:
 
 - a winter date (`2026-12-07T14:32:00` is 14:32Z) and a summer date
@@ -127,18 +128,21 @@ input and expected UTC in the tests, covering:
 - a service that runs past midnight; a malformed string, which stays nil.
 
 **Runtime self-check.** The board echoes `query.timeFrom` and `query.timeTo` with an
-offset (V4). When mapping a board, if every mapped service time sits about one hour
-away from that window (all earlier than `timeFrom` by roughly an hour, or all later than
-`timeTo`), the field log gets a `tz-suspect` line. It changes no behaviour.
+offset (V4). When mapping a board of 3 or more services, if fewer than half of the first
+stops' times fall inside that window (10 minutes of slack each side), the field log gets
+a `tz-suspect` line. It changes no behaviour. Checked on the real 2026-12-07 board: all 24
+times are inside; shifted an hour earlier, 5 of 24 are inside; an hour later, 3 of 24. (A
+"most are outside" rule would have missed a one-hour shift: only 12 of 24 are outside.)
 
 ### 4.4 Real fixtures
 
 The saved board and service responses become shared fixtures, byte-identical on both
 platforms (`gb-nr-live-board.json`, `gb-nr-live-service.json`), plus one for the
-access-token exchange, which is re-captured with a fresh exchange (the V1 response was
-not saved) and has the token value replaced by a placeholder. Trimming is by deletion
-only (whole services, whole stops); no value is edited, so a reviewer can see nothing
-was invented. Provider and mapper tests assert real dates, stops, delays and CRS codes
+access-token exchange, which is written by hand in the real shape observed on 2026-12-07
+(the V1 response was not saved, and a re-capture would spend a rate-limited request) with
+the token value replaced by a placeholder. Trimming is by deletion only (every third
+service of the board, so its times keep their spread; three stops of the service); no
+value is edited, so a reviewer can see nothing was invented. Provider and mapper tests assert real dates, stops, delays and CRS codes
 on them, so the offset-less shape can never regress unseen.
 
 The existing synthetic fixtures are richer than real RTT data (E1 below): they put
@@ -164,16 +168,19 @@ destination, the position-fix accuracy and age and whether it was used, every al
 schedule/reschedule/cancel with its fire time, and every `ProviderError`. It never
 records a token, a full URL with query, or a position.
 
-- Seams (the provider interface returns only `Service`, so status and headers are not
-  visible through it): `RttProvider` takes an optional `FieldLogSink` and logs path,
-  status and the `X-RateLimit-Remaining-*` / `Retry-After` headers (needs 4.0);
-  `JourneyTracker` takes an optional sink for poll results, fix accuracy and age and
-  whether a fix was used, and each `ProviderError` (poll results and fixes are visible
-  only inside `JourneyTracker.tick`, `JourneyTracker.swift:71-85`); alarm lines come from
-  a logging wrapper around the scheduler, the pattern `ReportingScheduler` already uses
-  (`SessionModel.swift:298`). The `FieldLogSink` protocol sits in a neutral place that
-  both `Providers` and `Tracking` can use, so `Tracking` does not import `Providers`
-  (`.ai/architecture.md`, provider boundary).
+- Seams. Decision made while planning: no sink is added inside `JourneyTracker` or
+  `RttProvider`; the log is fed at the existing injected seams, which leaves the tracker's
+  initialiser and its large test surface alone. `RttProvider` takes two optional callbacks:
+  `onResponse` (path, status and the `X-RateLimit-Remaining-*` / `Retry-After` headers,
+  needs 4.0) and `onNote` (the `tz-suspect` line). A provider decorator logs each poll and
+  board call by outcome kind; once a board request has named a destination (its `callingAt`)
+  every poll line also carries that destination's live and timetable arrival and the delay,
+  so the ETA is logged on every poll and not only when it changes. A location decorator logs
+  each fix's accuracy, age and usability (never the position), a scheduler decorator logs
+  every alarm call (the pattern `ReportingScheduler` already uses, `SessionModel.swift:298`),
+  and `SessionModel` reports every tracker event through an optional `onTrackerEvent`. The
+  token source reports each exchange outcome through its own `onEvent`. All of it lives in
+  the App layer, the composition layer, so the Providers/Tracking boundary is untouched.
 - Build gating: debug builds only. iOS builds it in the debug composition root, as the
   demo mode is. Android uses the `src/debug` / `src/release` source sets (like
   `DemoEntry`), not a runtime flag, with a no-op in release.
