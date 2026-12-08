@@ -35,3 +35,8 @@ Append-only, newest last. Covers the prototype push on `prototype/fast-track`
   stop significant-change when no record; `maxFixAge` must cover the slowest cadence; `rateLimited`
   ripple through exhaustive switches; test fakes need `sleepDurations`. Nice-to-haves applied: copy softened
   until a device passes. Not applied: HTTP-date `Retry-After` (RTT spec says seconds).
+
+## 2026-12-08: Stage 5 plan
+
+- Dry-run: iOS baseline `xcodebuild test` on "iPhone 17 Pro" passes (exit 0, ran from `ios/` after `xcodegen generate`); Gradle offline works. Plan commands match.
+- Plan audit (Sonnet): no blockers, 6 should-fix, all accepted: missed Android switches (`AccessTokenSource.failureKind`, `FieldLogFormat`); iOS token source reads `http.allHeaderFields` (no transport type); `maxFixAge` left alone, new `monitorMaxFixAge` (the Nearest lookup also reads it); task 4 split into 4a/4b with defaulted init parameters; `LocationControl` fake update named; resume wiring settled (RootView `.task`).
