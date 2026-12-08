@@ -127,11 +127,50 @@ final class RttProviderTests: XCTestCase {
     }
 
     func testHttpErrorsCarryTheStatusCode() async {
-        for status in [401, 404, 429, 500] {  // 401 bad token, 429 rate limit
+        for status in [401, 404, 500] {  // 401 bad token; 429 is rateLimited, tested below
             reply(status)
             let error = await serviceDetailsError()
             XCTAssertEqual(error as? ProviderError, .http(status))
         }
+    }
+
+    func test429CarriesRetryAfterSeconds() async {
+        StubURLProtocol.script = [.response(status: 429, body: Data(), headers: ["Retry-After": "30"])]
+        let error = await serviceDetailsError()
+        XCTAssertEqual(error as? ProviderError, .rateLimited(retryAfter: 30))
+    }
+
+    func test429WithoutRetryAfterHasNil() async {
+        StubURLProtocol.script = [.response(status: 429, body: Data())]
+        let error = await serviceDetailsError()
+        XCTAssertEqual(error as? ProviderError, .rateLimited(retryAfter: nil))
+    }
+
+    func test429WithUnparseableRetryAfterHasNil() async {
+        for value in ["abc", "Wed, 21 Oct 2026 07:28:00 GMT", "-5", "1.5", ""] {
+            StubURLProtocol.script = [.response(status: 429, body: Data(), headers: ["Retry-After": value])]
+            let error = await serviceDetailsError()
+        XCTAssertEqual(error as? ProviderError, .rateLimited(retryAfter: nil), value)
+        }
+    }
+
+    func test429RetryAfterIsCappedAt900() async {
+        StubURLProtocol.script = [.response(status: 429, body: Data(), headers: ["Retry-After": "5000"])]
+        let error = await serviceDetailsError()
+        XCTAssertEqual(error as? ProviderError, .rateLimited(retryAfter: 900))
+    }
+
+    func test500WithRetryAfterStaysHttp500() async {
+        StubURLProtocol.script = [.response(status: 500, body: Data(), headers: ["Retry-After": "30"])]
+        let error = await serviceDetailsError()
+        XCTAssertEqual(error as? ProviderError, .http(500))
+    }
+
+    func testBoard429CarriesRetryAfter() async {
+        StubURLProtocol.script = [.response(status: 429, body: Data(), headers: ["Retry-After": "7"])]
+        let provider = makeProvider()
+        let error = await thrownError { _ = try await provider.departureBoard(station: Station(id: "WAT", name: "W", latitude: 0, longitude: 0), from: Date(), callingAt: nil) }
+        XCTAssertEqual(error as? ProviderError, .rateLimited(retryAfter: 7))
     }
 
     func testTransportFailureIsNetwork() async {
@@ -307,7 +346,7 @@ final class RttProviderTests: XCTestCase {
         var seen: [RttResponseInfo] = []
         let provider = makeExchangingProvider(onResponse: { seen.append($0) })
         let error = await thrownError { _ = try await provider.serviceDetails(serviceId: "x", date: Date()) }
-        XCTAssertEqual(error as? ProviderError, .http(429))
+        XCTAssertEqual(error as? ProviderError, .rateLimited(retryAfter: 30))
         XCTAssertEqual(StubURLProtocol.requests.count, 2)
         XCTAssertEqual(seen.last?.headers["retry-after"], "30")
         XCTAssertEqual(seen.last?.headers["x-ratelimit-remaining-minute"], "0")

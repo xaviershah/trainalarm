@@ -31,6 +31,18 @@ One folder/package per architectural layer, identical on both platforms:
 | Alarm delivery (`AlarmKitScheduler` / `ExactAlarmScheduler` behind `AlarmScheduler`; Android device test pending) | `Alarm/` | `alarm/` | 3 |
 | UI: screens, `SessionModel`, theme, composition root (`AppEnvironment`), debug-only `FieldLog` and its decorators (Android: `fieldlog/`) | `App/`, `App/UI/`, `App/Theme/` | package root, `ui/`, `theme/` | 4 (done) |
 
+Stage 5 types (built, unit-tested, device-pending), same layer on both platforms:
+
+| Type | iOS | Android |
+|---|---|---|
+| `PollCadence` (pure: base, 90/180 s when far, 429 backoff) | `Tracking/PollCadence.swift` | `tracking/PollCadence.kt` |
+| `ActiveJourneyStore` (persisted record: UserDefaults / SharedPreferences) | `Tracking/ActiveJourneyStore.swift` | `tracking/ActiveJourneyStore.kt` |
+| `SessionModel.resumeIfNeeded()` (called from the root view / `MainActivity` and the service restart) | `App/SessionModel.swift`, `App/AppEnvironment.swift` | `SessionModel.kt`, `AppEnvironment.kt` |
+| `LocationManaging` seam, background session, significant change | `Tracking/CoreLocationSource.swift` | not applicable |
+| `BackgroundHost` and `TrackingService` (foreground `location` service) | not applicable | `BackgroundHost.kt`, `tracking/TrackingService.kt`, `BatteryOptimisation.kt` |
+| `ProviderError.rateLimited(retryAfter:)` | `Providers/` | `provider/` |
+| `PermissionKind.backgroundLocation` (settings-only: in neither required nor optional kinds) | `SystemPermissions`, `SettingsView` | `SystemPermissions.kt`, `SettingsScreen.kt` |
+
 A new feature is built on **both** platforms, in the matching layer.
 
 ## Key decisions
@@ -58,6 +70,11 @@ A new feature is built on **both** platforms, in the matching layer.
   location fixes and the alarm scheduler), so no tracking or provider logic knows about it. Release builds never create one.
 - **Station search** runs on `StationDirectory` through `DirectoryBackedProvider`, which
   also gives RTT's stations their real coordinates. `RttProvider.searchStations` stays unwired.
+
+- **Background tracking (Stage 5).** The record of the active journey is saved when the alarm is scheduled and cleared on "I'm off",
+  arrival or expiry. On launch `resumeIfNeeded()` rebuilds the tracker seeded with the saved alarm time, and never when the alarm time has
+  passed (so no double ring). The driver (`JourneyTracker`) owns `Retry-After` and backoff; the pure `JourneyMonitor` does not. No device
+  behaviour is confirmed yet (`docs/device-test-stage5.md`).
 
 ## TBD
 

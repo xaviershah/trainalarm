@@ -180,12 +180,34 @@ final class AccessTokenSourceTests: XCTestCase {
     }
 
     func testRejectionsAreNotRetriedAndCarryTheStatus() async {
-        for status in [401, 403, 429] {
+        for status in [401, 403] {
             StubURLProtocol.script = [.response(status: status, body: Data())]; StubURLProtocol.requests = []
             do { _ = try await makeSource().token(); XCTFail("expected http(\(status))") }
             catch { XCTAssertEqual(error as? ProviderError, .http(status)); XCTAssertFalse("\(error)".contains("refresh-secret")) }
             XCTAssertEqual(StubURLProtocol.requests.count, 1, "status \(status) must not be retried")
         }
+    }
+
+    func testExchange429CarriesRetryAfterAndIsNotRetried() async {
+        StubURLProtocol.script = [.response(status: 429, body: Data(), headers: ["Retry-After": "45"])]
+        do { _ = try await makeSource().token(); XCTFail("expected rateLimited") }
+        catch { XCTAssertEqual(error as? ProviderError, .rateLimited(retryAfter: 45)) }
+        XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    }
+
+    func testExchange429WithoutUsableRetryAfterHasNil() async {
+        for headers in [[:], ["Retry-After": "soon"], ["Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"]] as [[String: String]] {
+            StubURLProtocol.script = [.response(status: 429, body: Data(), headers: headers)]
+            do { _ = try await makeSource().token(); XCTFail("expected rateLimited") }
+            catch { XCTAssertEqual(error as? ProviderError, .rateLimited(retryAfter: nil)) }
+        }
+    }
+
+    func testExchange429IsReportedAsRateLimitedKind() async {
+        StubURLProtocol.script = [.response(status: 429, body: Data(), headers: ["Retry-After": "45"])]
+        let sink = RecordingSink()
+        _ = try? await makeSource(onEvent: { sink.log($0) }).token()
+        XCTAssertEqual(sink.lines, ["token exchange failed kind=http(429)"])
     }
 
     func testAMissingOrEmptyTokenIsMalformed() async {

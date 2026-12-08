@@ -35,6 +35,7 @@ object FieldLogFormat {
     fun providerError(error: Throwable): String = when (error) {
         is ProviderError.Network -> "network"
         is ProviderError.Http -> "http(${error.code})"
+        is ProviderError.RateLimited -> "http(429)"
         is ProviderError.Malformed -> "malformed"
         is ProviderError.NotImplemented -> "notImplemented"
         else -> "other"

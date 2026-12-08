@@ -8,6 +8,12 @@ struct StateCard: Equatable {
 }
 
 enum TrackingCards {
+    /// The line under the cards. It must not over-claim background tracking until the device checklist passes.
+    static func footer(locationOff: Bool) -> String {
+        locationOff ? "Location is off, so live updates pause when you leave the app. Your alarm is still set."
+                    : "Your alarm is set either way. Live updates should continue if you leave the app."
+    }
+
     /// The cards the tracking screen shows, most urgent first (spec section 6).
     static func make(display d: TrackingDisplay, destination: String) -> [StateCard] {
         var cards: [StateCard] = []

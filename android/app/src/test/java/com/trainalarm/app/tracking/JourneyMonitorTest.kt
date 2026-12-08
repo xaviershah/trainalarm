@@ -2,6 +2,7 @@ package com.trainalarm.app.tracking
 
 import com.trainalarm.app.model.Service
 import com.trainalarm.app.model.StopDisplay
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,6 +12,33 @@ class JourneyMonitorTest {
     private fun happy(estimate: String? = "08:52:00"): Service = ServiceBuilder.happyPath(estimate)
     private fun etaChanged(old: String?, new: String, fire: String) =
         TrackerEvent.EtaChanged(old?.let(::t), t(new), t(fire))
+
+    // Resume seed
+
+    @Test
+    fun resumedWithTheSameFireTimeSchedulesNothing() {
+        val h = MonitorHarness()
+        assertEquals(emptyList<TrackerEvent>(), h.start(happy(), t("08:42:00")))
+        assertEquals(emptyList<Instant>(), h.attempts)
+        assertEquals(t("08:42:00"), h.state.scheduledFire)
+        assertEquals(emptyList<TrackerEvent>(), h.poll(happy()))
+        assertEquals(emptyList<Instant>(), h.attempts)
+    }
+
+    @Test
+    fun resumedWithAShiftedEtaSchedulesOnce() {
+        val h = MonitorHarness()
+        h.start(happy(), t("08:40:00"))   // 120 s away from the 08:42:00 the ETA now wants
+        assertEquals(listOf(t("08:42:00")), h.attempts)
+        assertEquals(listOf(t("08:42:00")), h.scheduled)
+    }
+
+    @Test
+    fun startWithoutAResumedFireStillSchedulesTheFirstAlarm() {
+        val h = MonitorHarness()
+        h.start(happy())
+        assertEquals(listOf(t("08:42:00")), h.attempts)
+    }
 
     // Scenarios 1-5: ETA, threshold, drift
 

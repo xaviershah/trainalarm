@@ -22,4 +22,11 @@ class TrackerConfigTest {
     fun maxFixAgeFollowsThePollInterval() {
         assertEquals(90.0, TrackerConfig(leadTime = 600.0, pollInterval = 30.0).maxFixAge, 0.0)
     }
+
+    @Test
+    fun monitorMaxFixAgeCoversThreeSlowestPollsAndMaxFixAgeIsUnchanged() {
+        val config = TrackerConfig(leadTime = 600.0)
+        assertEquals(540.0, config.monitorMaxFixAge, 0.0)
+        assertEquals(135.0, config.maxFixAge, 0.0)
+    }
 }

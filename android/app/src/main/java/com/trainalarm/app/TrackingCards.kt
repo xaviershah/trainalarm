@@ -7,6 +7,11 @@ data class StateCard(val tone: Tone, val title: String, val detail: String) {
 }
 
 object TrackingCards {
+    /** The line under the cards. It must not over-claim background tracking until the device checklist passes. */
+    fun footer(locationOff: Boolean): String =
+        if (locationOff) "Location is off, so live updates pause when you leave the app. Your alarm is still set."
+        else "Your alarm is set either way. Live updates should continue if you leave the app."
+
     /** The cards the tracking screen shows, most urgent first (spec section 6). */
     fun make(d: TrackingDisplay, destination: String): List<StateCard> {
         val cards = mutableListOf<StateCard>()

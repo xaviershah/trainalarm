@@ -137,6 +137,7 @@ final class FieldLogTests: XCTestCase {
     func testProviderErrorNames() {
         XCTAssertEqual(FieldLogFormat.providerError(ProviderError.http(400)), "http(400)")
         XCTAssertEqual(FieldLogFormat.providerError(ProviderError.network("x")), "network")
+        XCTAssertEqual(FieldLogFormat.providerError(ProviderError.rateLimited(retryAfter: 30)), "http(429)")
         XCTAssertEqual(FieldLogFormat.providerError(ProviderError.malformed("x")), "malformed")
         XCTAssertEqual(FieldLogFormat.providerError(URLError(.badURL)), "other")
     }

@@ -8,6 +8,7 @@ import com.trainalarm.app.tracking.FakeAlarmScheduler
 import com.trainalarm.app.tracking.FakeClock
 import com.trainalarm.app.tracking.FakeLocationSource
 import com.trainalarm.app.tracking.ServiceBuilder
+import com.trainalarm.app.ui.permissionTitle
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,7 @@ class SessionModelSettingsTest {
     private class Permissions : PermissionsGateway {
         override val requiredKinds = listOf(PermissionKind.ALARM)
         override val optionalKinds = listOf(PermissionKind.LOCATION)
+        override val settingsOnlyKinds = listOf(PermissionKind.BACKGROUND_LOCATION)
         val statuses = mutableMapOf(PermissionKind.ALARM to PermissionStatus.GRANTED, PermissionKind.LOCATION to PermissionStatus.NOT_DETERMINED)
         val requested = mutableListOf<PermissionKind>()
         override fun status(kind: PermissionKind) = statuses[kind] ?: PermissionStatus.GRANTED
@@ -45,6 +47,12 @@ class SessionModelSettingsTest {
         override fun putInt(key: String, value: Int) { map[key] = value }
     }
 
+    private class FakeBattery(var ignoring: Boolean = false, var canOpen: Boolean = true) : BatteryOptimisation {
+        var opened = 0
+        override fun isIgnoringOptimisations() = ignoring
+        override fun openSettings(): Boolean { opened++; return canOpen }
+    }
+
     private class Rig(scope: CoroutineScope) {
         val directory = StationDirectory.parse(
             """[{"crs":"WAT","name":"London Waterloo","lat":51.5031,"lon":-0.1132},{"crs":"BSK","name":"Basingstoke","lat":51.2686,"lon":-1.0872}]"""
@@ -58,7 +66,7 @@ class SessionModelSettingsTest {
     private fun run(block: suspend Rig.() -> Unit) = runBlocking<Unit> { Rig(this).block() }
 
     @Test fun settingsListsRequiredPermissionsThenOptionalOnes() = run {
-        assertEquals(listOf(PermissionKind.ALARM, PermissionKind.LOCATION), model.settingsPermissionKinds)
+        assertEquals(listOf(PermissionKind.ALARM, PermissionKind.LOCATION, PermissionKind.BACKGROUND_LOCATION), model.settingsPermissionKinds)
     }
 
     @Test fun permissionStatusReadsTheGateway() = run {
@@ -72,6 +80,32 @@ class SessionModelSettingsTest {
         assertEquals(listOf(PermissionKind.LOCATION), permissions.requested)
         assertEquals(PermissionStatus.GRANTED, model.permissionStatus(PermissionKind.LOCATION))
         assertTrue(model.permissionRevision > before)
+    }
+
+    @Test fun batteryRowIsAbsentWithoutASeam() = run {
+        assertEquals(null, model.batteryUnrestricted)
+    }
+
+    @Test fun batteryRowReadsTheSeamAndUpdatesAfterARefresh() = runBlocking<Unit> {
+        val battery = FakeBattery(ignoring = false)
+        val m = SessionModel(BoardProvider(), FakeAlarmScheduler(), StationDirectory.parse("[]"), FakeLocationSource(),
+            FakeClock(ServiceBuilder.time("07:00:00")), Permissions(), SettingsStore(Memory()), this, battery = battery)
+        assertEquals(false, m.batteryUnrestricted)
+        battery.ignoring = true
+        m.refreshPermissions()
+        assertEquals(true, m.batteryUnrestricted)
+    }
+
+    @Test fun openingBatterySettingsGoesThroughTheGuardedSeam() = runBlocking<Unit> {
+        val battery = FakeBattery(canOpen = false)
+        val m = SessionModel(BoardProvider(), FakeAlarmScheduler(), StationDirectory.parse("[]"), FakeLocationSource(),
+            FakeClock(ServiceBuilder.time("07:00:00")), Permissions(), SettingsStore(Memory()), this, battery = battery)
+        assertEquals(false, m.openBatterySettings())
+        assertEquals(1, battery.opened)
+    }
+
+    @Test fun backgroundLocationRowHasPlainWords() {
+        assertEquals("Keep tracking when the app is closed", permissionTitle(PermissionKind.BACKGROUND_LOCATION))
     }
 
     @Test fun refreshingPermissionsBumpsTheRevision() = run {

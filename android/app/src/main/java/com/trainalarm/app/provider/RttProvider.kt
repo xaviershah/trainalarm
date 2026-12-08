@@ -128,6 +128,7 @@ class RttProvider(
     /** Returns null for HTTP 204. */
     private fun decode(result: HttpResult): JSONObject? {
         if (result.status == 204) return null
+        if (result.status == 429) throw ProviderError.RateLimited(RetryAfter.parse(result.headers))
         if (result.status !in 200..299) throw ProviderError.Http(result.status)
         if (result.body.isBlank()) throw ProviderError.Malformed("empty response body")
         return try { JSONObject(result.body) } catch (e: JSONException) {

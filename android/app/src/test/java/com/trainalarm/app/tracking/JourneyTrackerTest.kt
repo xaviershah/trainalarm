@@ -72,6 +72,66 @@ class JourneyTrackerTest {
         }
     }
 
+    // Cadence and 429 backoff
+
+    /** Ticks the clock by each wait the tracker asked for, until [count] sleeps have started. */
+    private suspend fun drive(rig: Rig, toSleep: Int) {
+        rig.clock.awaitSleepCount(1)
+        var done = 1
+        while (done < toSleep) {
+            rig.clock.tick(rig.clock.sleepDurations[done - 1])
+            done += 1
+            rig.clock.awaitSleepCount(done)
+        }
+    }
+
+    private fun limited(retryAfter: Long? = null): Result<Service> = Result.failure(ProviderError.RateLimited(retryAfter))
+
+    @Test
+    fun backoffDoublesPerConsecutive429CapsAndResetsToTheCadenceOnSuccess() =
+        tracking(listOf(limited(), limited(), limited(), limited(), Result.success(happy()))) { rig ->
+            drive(rig, 6)
+            // 42 min to fire: cadence 90 s. 429s wait 90, 180, 360, 600 (cap); the success returns to 90.
+            assertEquals(listOf(90.0, 90.0, 180.0, 360.0, 600.0, 90.0), rig.clock.sleepDurations.toList())
+        }
+
+    @Test
+    fun retryAfterLongerThanTheBackoffIsHonouredUpToNineHundred() =
+        tracking(listOf(limited(900), limited(30), Result.success(happy()))) { rig ->
+            drive(rig, 4)
+            // First 429: max(900, 90). Second: max(30, 180). Then the cadence again.
+            assertEquals(listOf(90.0, 900.0, 180.0, 90.0), rig.clock.sleepDurations.take(4))
+        }
+
+    @Test
+    fun a429DoesNotRescheduleTheAlarm() = tracking(listOf(limited(), limited())) { rig ->
+        drive(rig, 3)
+        assertEquals(listOf(t("08:42:00")), rig.scheduler.scheduled)
+        assertEquals(0, rig.scheduler.cancelCount)
+    }
+
+    @Test
+    fun anHttp429AlsoBacksOff() = tracking(listOf(Result.failure(ProviderError.Http(429)), Result.failure(ProviderError.Http(429)))) { rig ->
+        drive(rig, 3)
+        assertEquals(listOf(90.0, 90.0, 180.0), rig.clock.sleepDurations.toList())
+    }
+
+    @Test
+    fun otherFailuresDoNotBackOff() = tracking(listOf(Result.failure(ProviderError.Http(503)), Result.failure(ProviderError.Http(503)))) { rig ->
+        drive(rig, 3)
+        assertEquals(listOf(90.0, 90.0, 90.0), rig.clock.sleepDurations.toList())
+    }
+
+    @Test
+    fun theWaitShrinksToTheBaseAsTheAlarmApproaches() = tracking(listOf(Result.success(happy()))) { rig ->
+        rig.clock.awaitSleepCount(1)
+        rig.clock.tick(1300.0)  // 08:21:40 -> 20 min 20 s to fire: still 90 s
+        rig.clock.awaitSleepCount(2)
+        rig.clock.tick(90.0)    // 08:23:10 -> under 20 min: base
+        rig.clock.awaitSleepCount(3)
+        assertEquals(listOf(90.0, 90.0, 45.0), rig.clock.sleepDurations.toList())
+    }
+
     // Wiring through the real loop
 
     @Test
@@ -102,6 +162,16 @@ class JourneyTrackerTest {
         rig.tracker.stop()
         rig.events.awaitFinished()
         assertEquals(2, rig.events.events.size)  // same ETA again: nothing new
+    }
+
+    @Test
+    fun rateLimitedBecomesAnHttp429FeedLoss() = tracking(listOf(Result.failure(ProviderError.RateLimited(30)))) { rig ->
+        rig.clock.awaitSleepCount(1)
+        rig.clock.tick(45.0)
+        rig.clock.awaitSleepCount(2)
+        rig.events.awaitCount(3)
+
+        assertEquals(TrackerEvent.FeedLost(null, FailureKind.Http(429)), rig.events.events.drop(1).first())
     }
 
     @Test

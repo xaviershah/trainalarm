@@ -33,7 +33,8 @@ class MonitorHarness(
     var cancelCount = 0
     var failNextSchedule = false
 
-    fun start(snapshot: Service): List<TrackerEvent> = apply(monitor.start(snapshot, now))
+    fun start(snapshot: Service, resumedFire: Instant? = null): List<TrackerEvent> =
+        apply(monitor.start(snapshot, now, resumedFire))
 
     fun poll(service: Service, advancing: Double = 45.0, fix: FixSpec? = null): List<TrackerEvent> {
         now = now.plusMillis((advancing * 1000).toLong())

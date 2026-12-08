@@ -18,10 +18,14 @@ class FakeClock(start: Instant) : TrackerClock {
     var sleepCount = 0
         private set
 
+    /** Every duration passed to [sleep], in order. */
+    val sleepDurations = mutableListOf<Double>()
+
     override fun now(): Instant = current
 
     override suspend fun sleep(seconds: Double) {
         sleepCount += 1
+        sleepDurations += seconds
         gate.await()
     }
 

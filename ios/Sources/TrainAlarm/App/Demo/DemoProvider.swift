@@ -123,6 +123,7 @@ final class RingBox {
 struct DemoPermissions: PermissionsGateway {
     var requiredKinds: [PermissionKind] { [.alarm] }   // listed (granted) so Settings shows a row; location stays unlisted so the demo never starts GPS
     var optionalKinds: [PermissionKind] { [] }
+    var settingsOnlyKinds: [PermissionKind] { [.backgroundLocation] }   // listed (granted) so Settings shows the row; never requested
     func status(_ kind: PermissionKind) -> PermissionStatus { .granted }
     func request(_ kind: PermissionKind) async -> PermissionStatus { .granted }
 }

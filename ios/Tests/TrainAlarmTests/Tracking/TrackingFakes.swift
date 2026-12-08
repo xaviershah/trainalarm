@@ -8,6 +8,7 @@ final class FakeClock: TrackerClock, @unchecked Sendable {
     private var current: Date
     private var waiters: [(id: UUID, continuation: CheckedContinuation<Void, Error>)] = []
     private var sleeps = 0
+    private var durations: [TimeInterval] = []
 
     init(start: Date) { current = start }
 
@@ -21,6 +22,12 @@ final class FakeClock: TrackerClock, @unchecked Sendable {
         return sleeps
     }
 
+    /// Every duration passed to `sleep`, in order (cancelled-before-start sleeps are not recorded).
+    var sleepDurations: [TimeInterval] {
+        lock.lock(); defer { lock.unlock() }
+        return durations
+    }
+
     func sleep(for seconds: TimeInterval) async throws {
         let id = UUID()
         try await withTaskCancellationHandler {
@@ -32,6 +39,7 @@ final class FakeClock: TrackerClock, @unchecked Sendable {
                     return
                 }
                 sleeps += 1
+                durations.append(seconds)
                 waiters.append((id, continuation))
                 lock.unlock()
             }

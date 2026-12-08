@@ -117,6 +117,7 @@ final class RttProvider: TrainDataProvider {
     /// Returns nil for HTTP 204.
     private func decode(data: Data, http: HTTPURLResponse) throws -> [String: Any]? {
         if http.statusCode == 204 { return nil }
+        if http.statusCode == 429 { throw ProviderError.rateLimited(retryAfter: RetryAfter.parse(http)) }
         guard (200...299).contains(http.statusCode) else { throw ProviderError.http(http.statusCode) }
         guard !data.isEmpty else { throw ProviderError.malformed("empty response body") }
         let object: Any

@@ -124,6 +124,7 @@ class DemoAlarmScheduler(private val clock: TrackerClock, private val scope: Cor
 class DemoPermissions : PermissionsGateway {
     override val requiredKinds: List<PermissionKind> = listOf(PermissionKind.ALARM)   // listed (granted) so Settings shows a row; location stays unlisted so the demo never starts GPS
     override val optionalKinds: List<PermissionKind> = emptyList()
+    override val settingsOnlyKinds: List<PermissionKind> = listOf(PermissionKind.BACKGROUND_LOCATION)   // listed (granted) so Settings shows the row; never requested
     override fun status(kind: PermissionKind) = PermissionStatus.GRANTED
     override suspend fun request(kind: PermissionKind) = PermissionStatus.GRANTED
 }

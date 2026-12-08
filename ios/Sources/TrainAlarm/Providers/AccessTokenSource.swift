@@ -75,6 +75,7 @@ actor RttAccessTokenSource: AccessTokenSource {
         switch error {
         case .network: return "network"
         case .http(let code): return "http(\(code))"
+        case .rateLimited: return "http(429)"
         case .malformed: return "malformed"
         case .notImplemented: return "notImplemented"
         }
@@ -91,6 +92,7 @@ actor RttAccessTokenSource: AccessTokenSource {
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
         catch let error as URLError { throw ProviderError.network(error.localizedDescription) }
         guard let http = response as? HTTPURLResponse else { throw ProviderError.network("response was not HTTP") }
+        if http.statusCode == 429 { throw ProviderError.rateLimited(retryAfter: RetryAfter.parse(http)) }
         guard (200...299).contains(http.statusCode) else { throw ProviderError.http(http.statusCode) }
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let value = object["token"] as? String, !value.isEmpty else {

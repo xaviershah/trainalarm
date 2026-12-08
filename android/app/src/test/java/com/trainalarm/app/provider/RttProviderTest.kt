@@ -3,6 +3,7 @@ package com.trainalarm.app.provider
 import com.trainalarm.app.model.Station
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -63,9 +64,35 @@ class RttProviderTest {
         assertEquals("application/json", transport.lastHeaders["Accept"])
     }
 
+    private fun rateLimitedSeconds(headers: Map<String, String>): Long? {
+        val error = serviceDetailsError { HttpResult(429, "", headers) }
+        assertTrue("gave $error", error is ProviderError.RateLimited)
+        return (error as ProviderError.RateLimited).retryAfterSeconds
+    }
+
+    @Test fun a429_carriesRetryAfterSeconds() = assertEquals(30L, rateLimitedSeconds(mapOf("retry-after" to "30")))
+
+    @Test fun a429_withoutRetryAfterHasNull() = assertNull(rateLimitedSeconds(emptyMap()))
+
+    @Test fun a429_withUnparseableRetryAfterHasNull() {
+        for (value in listOf("abc", "Wed, 21 Oct 2026 07:28:00 GMT", "-5", "1.5", "")) {
+            assertNull(value, rateLimitedSeconds(mapOf("retry-after" to value)))
+        }
+    }
+
+    @Test fun a429_retryAfterIsCappedAt900() {
+        assertEquals(900L, rateLimitedSeconds(mapOf("retry-after" to "5000")))
+        assertEquals(900L, rateLimitedSeconds(mapOf("retry-after" to "99999999999999999999")))
+    }
+
+    @Test fun a500_withRetryAfterStaysHttp500() {
+        val error = serviceDetailsError { HttpResult(500, "", mapOf("retry-after" to "30")) }
+        assertTrue("gave $error", error is ProviderError.Http && error.code == 500)
+    }
+
     @Test
     fun httpErrors_carryTheStatusCode() {
-        for (status in listOf(401, 404, 429, 500)) {  // 401 bad token, 429 rate limit
+        for (status in listOf(401, 404, 500)) {  // 401 bad token; 429 is RateLimited, tested below
             val error = serviceDetailsError { HttpResult(status, "") }
             assertTrue("status $status gave $error", error is ProviderError.Http)
             assertEquals(status, (error as ProviderError.Http).code)
@@ -269,7 +296,7 @@ class RttProviderTest {
             HttpResult(200, tokenBody("ACCESS-1")),
             HttpResult(429, "", mapOf("retry-after" to "30", "x-ratelimit-remaining-minute" to "0")))
         val error = thrown { exchangingProvider(transport) { seen.add(it) }.serviceDetails("x", LocalDate.of(2026, 9, 13)) }
-        assertTrue(error is ProviderError.Http && error.code == 429)
+        assertTrue("gave $error", error is ProviderError.RateLimited && error.retryAfterSeconds == 30L)
         assertEquals(2, transport.requests.size)
         assertEquals("30", seen.last().headers["retry-after"])
     }
