@@ -88,8 +88,9 @@ exists. Rules, in order:
 - Worst case one hour at the base interval is about 60 requests; the cadence only lowers it.
 - Board loading catches `rateLimited` the same way as `http(429)` today.
 - The driver samples one fix per tick and the monitor filters fixes by `maxFixAge`, so
-  `maxFixAge` must cover the slowest cadence: `TrackerConfig.maxFixAge = 3 * 180 s = 540 s`
-  (a fixed constant, no longer `3 * pollInterval`). Test: two fixes 180 s apart both survive.
+  the monitor's fix window must cover the slowest cadence: new `TrackerConfig.monitorMaxFixAge = 540 s`
+  (3 x 180 s), used only by `JourneyMonitor`. `maxFixAge` is unchanged (the Nearest lookup and the field log read it).
+  Test: two fixes 180 s apart both survive in the monitor.
 - `TrackerConfig.pollInterval` stays the base. `PollCadence.interval(base:, fireAt:, now:)`
   gives each tick's wait from `state.scheduledFire` (nil or in the past gives the base). The
   driver (`JourneyTracker`), not the monitor, owns `Retry-After` and the consecutive-429 counter;
@@ -97,7 +98,7 @@ exists. Rules, in order:
 - The 429 from the token exchange (`AccessTokenSource`, both platforms) is parsed the same
   way and mapped to `rateLimited`. Exhaustive switches to update: iOS `JourneyTracker`
   `failureKind`, `FieldLogFormat.providerError`, `AccessTokenSource`; Android `JourneyTracker`
-  `failureKind`, `SessionModel.describe`; the board catches `.http(429)` in both `SessionModel`s.
+  `failureKind`, `AccessTokenSource.failureKind`, `FieldLogFormat`, `SessionModel.describe`; the board catches `.http(429)` in both `SessionModel`s.
   A 401 retry counts as two requests. Budget: about 60 tracking requests plus 10 to 20 other
   calls an hour, under 100.
 
@@ -155,8 +156,8 @@ missing from the directory. If the train no longer calls at the destination the 
   granted and `askedAlways` is false; otherwise it sets the flag, calls `requestAlwaysAuthorization()`
   and awaits the next authorization change on its own continuation, with a 15 s timeout that
   returns the current status.
-- App launch: `AppEnvironment` calls `session.resumeIfNeeded()` once at launch (covers a
-  significant-change relaunch, which creates the app the same way).
+- App launch: a `.task` on `RootView` calls `session.resumeIfNeeded()` (real mode only). Whether a
+  scene-less significant-change relaunch reaches it is unconfirmed (device-test item).
 - Persisted-record updates come from `SessionModel` (alarm scheduled, eta changed).
 
 ### Android
