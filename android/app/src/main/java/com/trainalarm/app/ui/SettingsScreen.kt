@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.trainalarm.app.BuildConfig
+import com.trainalarm.app.Credits
 import com.trainalarm.app.PermissionKind
 import com.trainalarm.app.PermissionStatus
 import com.trainalarm.app.SessionModel
@@ -164,13 +167,25 @@ fun SettingsScreen(model: SessionModel, settings: SettingsStore, onClose: () -> 
         }
         Section("About") {
             Text("Station data: NaPTAN, Open Government Licence v3.0.", fontSize = 13.sp, color = c.text)
-            Text("Train times: Realtime Trains, realtimetrains.co.uk.", fontSize = 13.sp, color = c.text)
+            CreditLink(Credits.SITE_TEXT, Credits.SITE_URL, Credits.SITE_LABEL)
+            CreditLink(Credits.TERMS_TEXT, Credits.TERMS_URL, Credits.TERMS_LABEL)
             Text("Version ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = c.muted)
         }
         if (BuildConfig.DEBUG) {
             Text("Developer alarm harness", fontSize = 13.sp, color = c.muted, modifier = Modifier.clickable(role = Role.Button) { showingDev = true }.padding(12.dp))
         }
     }
+}
+
+@Composable
+private fun CreditLink(text: String, url: String, label: String) {
+    val uriHandler = LocalUriHandler.current
+    Text(
+        text, fontSize = 13.sp, color = LocalColors.current.text, textDecoration = TextDecoration.Underline,
+        modifier = Modifier
+            .clickable(role = Role.Button, onClickLabel = label) { uriHandler.openUri(url) }
+            .semantics { contentDescription = label },
+    )
 }
 
 @Composable
