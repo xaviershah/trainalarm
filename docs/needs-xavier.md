@@ -25,3 +25,8 @@ Built and unit-tested on both platforms; nothing has run on a phone.
 - British Summer Time capture: not possible before 2027-03-28.
 - RTT commercial agreement and fixture terms; Apple and Google accounts;
   TestFlight and Play uploads; store submission; deploying the proxy.
+
+## Open decision from the overnight pause (2026-12-09)
+
+- Allow Claude to run one read-only RTT call through a script that reads the token file itself and never prints it (the permission classifier blocked reading the token file). Or run the probe yourself and send back the result. It tells us what a `timeFrom` in the past returns for your token (idea: show already-running trains). Either way: nothing to send now.
+- Remote branches to delete when you like: `bugfix/location-off-notice`, `bugfix/field-test-docs`, `feature/stage-5-background`.
