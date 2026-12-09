@@ -19,7 +19,10 @@ object DemoEntry {
         val clock = DemoClock(speed)
         var modelRef: SessionModel? = null
         val model = SessionModel(
-            provider = DirectoryBackedProvider(DemoProvider(clock, underway = scenario?.trainIsUnderway ?: false), directory),
+            provider = DirectoryBackedProvider(DemoProvider(
+                clock, underway = scenario?.trainIsUnderway ?: false,
+                atStop = scenario?.trainIsAtStop ?: false, long = scenario?.usesLongRoute ?: false
+            ), directory),
             scheduler = DemoAlarmScheduler(clock, scope) { modelRef?.alarmRang() }, directory = directory,
             location = object : LocationSource { override fun latestFix(): LocationFix? = null },
             clock = clock, permissions = DemoPermissions(), settings = settings, scope = scope

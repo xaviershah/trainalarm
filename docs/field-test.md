@@ -45,12 +45,13 @@ Settings > Alert time: drag the ruler across 1 to 30 and check each minute is se
 The log keeps the newest 500 lines (about two hours of tracking). `fix` lines also appear when the app reads your position to find the nearest station, not only during tracking. A `fix accuracy=invalid ... usable=false` line means Core Location reported no valid fix.
 
 ## Pass criteria
-1. Real origin, destination and train give an ETA, delay and route strip from live data.
+1. Real origin, destination and train give an ETA, delay and route timeline from live data.
 2. One live 401 recovery (Run B), then 10 clean polls with no 400 and no further 401.
 3. The `rl-hour` drop equals the number of `http` lines, and projected hourly use is under 100.
 4. The ETA is within 2 minutes of another source, and the log shows it came from live data (`poll ok … eta=` and `etaChanged`, not `etaEstimated`).
 5. Location denied: the "Location is off" card is shown while tracking and the log shows `fix none`. Airplane mode: `feedLost`, an estimate and `feedRecovered` are logged. The `gpsPace` estimate needs you moving (see Run C).
 6. The alarm fire time equals the logged ETA minus the lead time (delivery itself was proven in Stage 3).
 7. The ruler works (Run E).
+8. Route timeline on a real ride: "Train is between A and B (estimated)" matches where the train really is; PASS stops (no stop) and cancelled calls look right (not counted as stops left); a long calling pattern collapses sensibly ("N stops passed" / "N more stops"); the destination row matches the hero ETA.
 
 This test proves the GMT case only: a live board and service capture on a British Summer Time date is a release gate (`docs/spec.md` Stage 6).

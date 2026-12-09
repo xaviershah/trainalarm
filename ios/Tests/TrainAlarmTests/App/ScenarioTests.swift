@@ -11,18 +11,20 @@ final class ScenarioTests: XCTestCase {
     override func setUp() { suite = "scenario-test-\(UUID().uuidString)" }
     override func tearDown() { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
 
-    private func make() throws -> (SessionModel, StationDirectory, FakeClock) {
+    private func make(for scenario: Scenario? = nil) throws -> (SessionModel, StationDirectory, FakeClock) {
         let directory = try StationDirectory.parse(Data(json.utf8))
         let clock = FakeClock(start: Date(timeIntervalSince1970: 1_783_000_000))
         settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
-        let model = SessionModel(provider: DemoProvider(clock: clock), scheduler: NoopAlarmScheduler(), directory: directory,
+        let provider = DemoProvider(clock: clock, underway: scenario?.trainIsUnderway ?? false, atStop: scenario?.trainIsAtStop ?? false,
+                                    long: scenario?.usesLongRoute ?? false)
+        let model = SessionModel(provider: provider, scheduler: NoopAlarmScheduler(), directory: directory,
                                  location: FakeLocationSource(), clock: clock, permissions: DemoPermissions(),
                                  settings: settings)
         return (model, directory, clock)
     }
 
     private func run(_ scenario: Scenario) async throws -> (SessionModel, Date) {
-        let (model, directory, clock) = try make()
+        let (model, directory, clock) = try make(for: scenario)
         await scenario.apply(to: model, settings: settings, directory: directory, now: clock.now())
         return (model, clock.now())
     }
@@ -37,7 +39,7 @@ final class ScenarioTests: XCTestCase {
 
     func testEveryScenarioNameRoundTrips() {
         for scenario in Scenario.allCases { XCTAssertEqual(Scenario(rawValue: scenario.rawValue), scenario) }
-        XCTAssertEqual(Scenario.allCases.count, 12)
+        XCTAssertEqual(Scenario.allCases.count, 14)
     }
 
     func testDemoBoardHasThreeTrainsOneCancelledAndOnlyFromKingsCross() async throws {
@@ -176,14 +178,69 @@ final class ScenarioTests: XCTestCase {
         XCTAssertEqual(first.journey.stops.map(\.scheduledDeparture), second.journey.stops.map(\.scheduledDeparture))
     }
 
-    func testAnUnderwayDemoTrainShowsTheRouteStripPartWayAlong() async throws {
+    func testAnUnderwayDemoTrainShowsTheRouteTimelinePartWayAlong() async throws {
         let clock = FakeClock(start: Date(timeIntervalSince1970: 1_783_000_000))
         let details = try await DemoProvider(clock: clock, underway: true).serviceDetails(serviceId: "demo-1", date: clock.now())
-        let progress = try XCTUnwrap(RouteProgress.make(stops: details.journey.stops, from: "KGX", to: "EDB", eta: nil, now: clock.now()))
-        XCTAssertGreaterThan(progress.fraction, 0.3)
-        XCTAssertLessThan(progress.fraction, 0.5)
+        let timeline = try XCTUnwrap(RouteTimeline.make(stops: details.journey.stops, from: "KGX", to: "EDB", now: clock.now()))
+        XCTAssertEqual(timeline.rows.first?.state, .passed)
+        XCTAssertEqual(timeline.rows.last?.state, .upcoming)
+        let next = try XCTUnwrap(timeline.rows.first { $0.state == .next || $0.state == .atStop })
+        XCTAssertGreaterThan(next.index, 0)
+        XCTAssertTrue(timeline.rows.prefix(next.index).allSatisfy { $0.state == .passed })
         XCTAssertTrue(Scenario.tracking.trainIsUnderway)
         XCTAssertFalse(Scenario.confirm.trainIsUnderway)
+    }
+
+    func testTheLongVariantHasAtLeastNineStopsAndKeepsKingsCrossAndEdinburgh() async throws {
+        let clock = FakeClock(start: Date(timeIntervalSince1970: 1_783_000_000))
+        let details = try await DemoProvider(clock: clock, long: true).serviceDetails(serviceId: "demo-1", date: clock.now())
+        let ids = details.journey.stops.map(\.station.id)
+        XCTAssertGreaterThanOrEqual(ids.count, 9)
+        XCTAssertEqual(ids.first, "KGX")
+        XCTAssertEqual(ids.last, "EDB")
+        let (model, _) = try await run(.trackingLong)
+        XCTAssertEqual(model.phase, .tracking)
+        XCTAssertTrue(Scenario.trackingLong.trainIsUnderway)
+        XCTAssertTrue(Scenario.trackingLong.usesLongRoute)
+        XCTAssertFalse(Scenario.tracking.usesLongRoute)
+        await model.imOff()
+    }
+
+    func testIntermediateStopsDwellAndTheDefaultRouteIsStillFiveStops() async throws {
+        let clock = FakeClock(start: Date(timeIntervalSince1970: 1_783_000_000))
+        let stops = try await DemoProvider(clock: clock).serviceDetails(serviceId: "demo-1", date: clock.now()).journey.stops
+        XCTAssertEqual(stops.count, 5)
+        for stop in stops.dropFirst().dropLast() {
+            let dwell = try XCTUnwrap(stop.scheduledDeparture).timeIntervalSince(try XCTUnwrap(stop.scheduledArrival))
+            XCTAssertTrue((120...180).contains(dwell), "dwell \(dwell)")
+        }
+    }
+
+    func testTheAtStopScenarioSitsAtAnIntermediateStop() async throws {
+        let clock = FakeClock(start: Date(timeIntervalSince1970: 1_783_000_000))
+        let provider = DemoProvider(clock: clock, atStop: true)
+        let details = try await provider.serviceDetails(serviceId: "demo-1", date: clock.now())
+        let timeline = try XCTUnwrap(RouteTimeline.make(stops: details.journey.stops, from: "KGX", to: "EDB", now: clock.now()))
+        guard case .atStop(let row) = timeline.position else { return XCTFail("not at a stop: \(timeline.position)") }
+        XCTAssertEqual(row.state, .atStop)
+        XCTAssertEqual(row.stop.station.id, "PBO")
+        XCTAssertTrue(row.stop.hasArrived)
+        XCTAssertTrue(Scenario.trackingAtStop.trainIsUnderway)
+        XCTAssertTrue(Scenario.trackingAtStop.trainIsAtStop)
+        let (model, _) = try await run(.trackingAtStop)
+        XCTAssertEqual(model.phase, .tracking)
+        await model.imOff()
+    }
+
+    func testTheUnderwayScenarioMarksPassedStopsArrivedAndStillHasANextStop() async throws {
+        let clock = FakeClock(start: Date(timeIntervalSince1970: 1_783_000_000))
+        let details = try await DemoProvider(clock: clock, underway: true).serviceDetails(serviceId: "demo-1", date: clock.now())
+        let stops = details.journey.stops
+        XCTAssertFalse(stops[0].hasArrived)
+        XCTAssertTrue(stops[1].hasArrived)
+        XCTAssertFalse(stops[2].hasArrived)
+        let timeline = try XCTUnwrap(RouteTimeline.make(stops: stops, from: "KGX", to: "EDB", now: clock.now()))
+        XCTAssertEqual(timeline.rows.first { $0.state != .passed }?.state, .next)
     }
 }
 #endif

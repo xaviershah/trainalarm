@@ -9,20 +9,37 @@ struct DemoProvider: TrainDataProvider {
     /// How long ago the first train left, when the scenario wants a train that is already under way.
     private let firstTrainDeparture: Int
 
-    /// `underway` makes the first train (demo-1) depart 100 minutes before the clock's epoch, so the route strip
-    /// shows it part-way along (about 40 percent) instead of still at the first stop.
-    init(clock: TrackerClock, underway: Bool = false) {
+    private let calls: [Call]
+    /// The first train has reached its stops up to `epoch`, so the timeline shows passed rows and (when it is
+    /// sitting at one) an at-stop row.
+    private let underway: Bool
+
+    /// `underway` makes the first train (demo-1) depart 100 minutes before the clock's epoch, so the timeline
+    /// shows it part-way along instead of still at the first stop. `atStop` puts that train one minute into its
+    /// dwell at the first intermediate stop instead. `long` swaps in the ten-stop route (still KGX to EDB).
+    init(clock: TrackerClock, underway: Bool = false, atStop: Bool = false, long: Bool = false) {
         epoch = clock.now()
-        firstTrainDeparture = underway ? -100 : 20
+        calls = long ? Self.longRoute : Self.route
+        self.underway = underway || atStop
+        firstTrainDeparture = atStop ? -(Self.route[1].minutes + 1) : (underway ? -100 : 20)
     }
 
-    private struct Call { let crs: String; let name: String; let minutes: Int }
+    /// `minutes` is the scheduled arrival; an intermediate stop departs `dwell` minutes later.
+    private struct Call { let crs: String; let name: String; let minutes: Int; var dwell = 0 }
     private struct Train { let id: String; let departsInMinutes: Int; let delay: Int; let cancelled: Bool }
 
     private static let route = [
-        Call(crs: "KGX", name: "London Kings Cross", minutes: 0), Call(crs: "PBO", name: "Peterborough", minutes: 45),
-        Call(crs: "NCL", name: "Newcastle", minutes: 190), Call(crs: "BWK", name: "Berwick-upon-Tweed", minutes: 220),
+        Call(crs: "KGX", name: "London Kings Cross", minutes: 0), Call(crs: "PBO", name: "Peterborough", minutes: 45, dwell: 3),
+        Call(crs: "NCL", name: "Newcastle", minutes: 190, dwell: 2), Call(crs: "BWK", name: "Berwick-upon-Tweed", minutes: 220, dwell: 3),
         Call(crs: "EDB", name: "Edinburgh", minutes: 250),
+    ]
+    /// The long variant for the collapsed timeline: ten stops, same ends.
+    private static let longRoute = [
+        Call(crs: "KGX", name: "London Kings Cross", minutes: 0), Call(crs: "SVG", name: "Stevenage", minutes: 25, dwell: 2),
+        Call(crs: "PBO", name: "Peterborough", minutes: 45, dwell: 3), Call(crs: "GRA", name: "Grantham", minutes: 65, dwell: 2),
+        Call(crs: "DON", name: "Doncaster", minutes: 90, dwell: 3), Call(crs: "YRK", name: "York", minutes: 125, dwell: 3),
+        Call(crs: "DAR", name: "Darlington", minutes: 155, dwell: 2), Call(crs: "NCL", name: "Newcastle", minutes: 190, dwell: 2),
+        Call(crs: "BWK", name: "Berwick-upon-Tweed", minutes: 220, dwell: 3), Call(crs: "EDB", name: "Edinburgh", minutes: 250),
     ]
     private static let trains = [
         Train(id: "demo-1", departsInMinutes: 20, delay: 0, cancelled: false),
@@ -34,7 +51,7 @@ struct DemoProvider: TrainDataProvider {
 
     func departureBoard(station: Station, from: Date, callingAt: Station?) async throws -> [Service] {
         guard station.id == "KGX" else { return [] }
-        if let callingAt, !Self.route.dropFirst().contains(where: { $0.crs == callingAt.id }) { return [] }
+        if let callingAt, !calls.dropFirst().contains(where: { $0.crs == callingAt.id }) { return [] }
         return try Self.trains.map { try service($0, summaryOnly: true) }
     }
 
@@ -47,16 +64,21 @@ struct DemoProvider: TrainDataProvider {
         let now = epoch.timeIntervalSince1970
         let departsIn = train.id == "demo-1" ? firstTrainDeparture : train.departsInMinutes
         let base = Date(timeIntervalSince1970: (now / 60).rounded(.down) * 60 + Double(departsIn) * 60)
-        let stops: [Stop] = Self.route.enumerated().map { index, call in
+        let stops: [Stop] = calls.enumerated().map { index, call in
             let scheduled = base.addingTimeInterval(Double(call.minutes) * 60)
-            let estimated = train.cancelled ? nil : scheduled.addingTimeInterval(Double(train.delay) * 60)
+            let leaves = scheduled.addingTimeInterval(Double(call.dwell) * 60)
+            let late = Double(train.delay) * 60
+            let estimated = train.cancelled ? nil : scheduled.addingTimeInterval(late)
+            let estimatedLeaves = train.cancelled ? nil : leaves.addingTimeInterval(late)
             let isOrigin = index == 0
+            // Only the first train can already be under way: it has arrived at every stop whose arrival is not in the future.
+            let arrived = underway && train.id == "demo-1" && !isOrigin && scheduled <= Date(timeIntervalSince1970: now)
             return Stop(
                 station: Station(id: call.crs, name: call.name, latitude: 0, longitude: 0),
-                scheduledArrival: isOrigin ? nil : scheduled, scheduledDeparture: scheduled,
-                estimatedArrival: isOrigin ? nil : estimated, estimatedDeparture: estimated,
+                scheduledArrival: isOrigin ? nil : scheduled, scheduledDeparture: leaves,
+                estimatedArrival: isOrigin ? nil : estimated, estimatedDeparture: estimatedLeaves,
                 isArrivalCancelled: train.cancelled && !isOrigin, isDepartureCancelled: train.cancelled,
-                displayAs: train.cancelled ? .cancelled : .call, hasArrived: false)
+                displayAs: train.cancelled ? .cancelled : .call, hasArrived: arrived)
         }
         let shown = summaryOnly ? [stops[0]] : stops
         let journey = try Journey(origin: stops[0].station, destination: stops[stops.count - 1].station, stops: shown)

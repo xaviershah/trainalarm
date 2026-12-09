@@ -6,6 +6,8 @@ import Foundation
 enum Scenario: String, CaseIterable {
     case home, board, confirm, tracking
     case trackingLate = "tracking-late"
+    case trackingAtStop = "tracking-at-stop"
+    case trackingLong = "tracking-long"
     case cancelled, dropped
     case feedLost = "feed-lost"
     case alarmNotSet = "alarm-not-set"
@@ -23,13 +25,19 @@ enum Scenario: String, CaseIterable {
 
     var opensSettings: Bool { self == .settings }
 
-    /// The screens with a route strip show a train that has already left, so the marker is part-way along.
+    /// The screens with a route timeline show a train that has already left, so the marker is part-way along.
     var trainIsUnderway: Bool {
         switch self {
-        case .tracking, .trackingLate, .cancelled, .dropped, .feedLost, .alarmNotSet: return true
+        case .tracking, .trackingLate, .trackingAtStop, .trackingLong, .cancelled, .dropped, .feedLost, .alarmNotSet: return true
         default: return false
         }
     }
+
+    /// The first train is sitting at its first intermediate stop (an at-stop row on the timeline).
+    var trainIsAtStop: Bool { self == .trackingAtStop }
+
+    /// The first train runs the long route, so the timeline collapses.
+    var usesLongRoute: Bool { self == .trackingLong }
 
     /// `-demo-speed N` runs the demo clock N times faster (default 1; anything below 1 or not a number is 1).
     static func speed(from arguments: [String]) -> Double {

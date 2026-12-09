@@ -180,14 +180,17 @@ Poll interval: 60s base while a journey is active; 90s when the alarm is 20 to 6
    fixed: the Android tracker `cancel()` is guarded, and `start()` after
    `stop()` is a no-op on both platforms.
 4. UI build — built; checked in demo mode and on the iOS simulator. The token exchange, service identity and time parsing were checked against real RTT responses on 2026-12-07 (read-only) and are fixture-tested on both platforms; the foreground field run on an iPhone against live RTT data (`docs/field-test.md`) was done on 2026-12-07 and passed: a normal journey (13 clean polls, the live ETA matched another source, the alarm rang at the logged time), one forced live 401 recovered by one token exchange and one retry, losing the data feed (airplane mode) fell back to a last-known estimate and recovered, tracking with location off kept working from train data (the user was not told: fixed by the "Location is off" card), and every lead-time minute 1 to 30 was selectable. Not yet seen: the GPS-pace estimate (it needs the user moving) and any British Summer Time date. Android unseen. Core screens on both
-   platforms (home with nearest station, confirm, tracking with a route strip, ringing, ended, settings) in a
+   platforms (home with nearest station, confirm, tracking with a live route timeline (a header, then one row per stop with live times and an estimated train position), ringing, ended, settings) in a
    dark and a light theme (orange `#F36509`, near-black `#201D1C`, teal `#015D67`; Anton and Doto fonts), a
    debug demo mode needing no token, and screenshots in `docs/ui-screenshots/`. The Android screens compiled,
    passed tests and lint, but were never seen (no emulator), so there are no Android screenshots yet. Not done:
    the GPS-pace estimate while moving, alarm delivery (the iOS ring signal, the AlarmKit button text and
    tint and the Settings test alarm are unit-tested but not checked on a device), and background tracking (built in Stage 5, device-pending). The lead-time ruler picks any whole minute from 1 to 30 (a follow-up to Stage 4): the iOS ruler and its four screenshots were seen in the simulator; the Android ruler was compiled and unit-tested only, never seen.
 4b. Map screen — own spec: the route map from the UX reference, with its attribution, once a map
-   library is chosen.
+   library is chosen. The map is still planned and not built. A route timeline on the tracking screen shipped as the
+   interim richer view: built and unit-tested on
+   both platforms, iOS seen in the simulator only; Android look, a real ride and the accuracy of the estimated
+   position are unproven.
 5. Background-reliability hardening — dedicated stage; this is the #1
    failure mode across every competitor found in research.
    **Status: built and unit-tested on both platforms, device-pending. NOT DONE.**

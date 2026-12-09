@@ -27,7 +27,9 @@ import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,6 +38,7 @@ class SessionModelTest {
         var board: () -> List<Service> = { listOf(ServiceBuilder.happyPath()) }
         var details: () -> Service = { ServiceBuilder.happyPath() }
         var boardCalls = 0
+        var detailCalls = 0
         var lastCallingAt: Station? = null
         override suspend fun searchStations(query: String): List<Station> = emptyList()
         override suspend fun departureBoard(station: Station, from: Instant, callingAt: Station?): List<Service> {
@@ -43,7 +46,10 @@ class SessionModelTest {
             lastCallingAt = callingAt
             return board()
         }
-        override suspend fun serviceDetails(serviceId: String, date: LocalDate): Service = details()
+        override suspend fun serviceDetails(serviceId: String, date: LocalDate): Service {
+            detailCalls += 1
+            return details()
+        }
     }
 
     private class FakePermissions : PermissionsGateway {
@@ -693,6 +699,161 @@ class SessionModelTest {
         assertFalse(model.display.rateLimited)
         assertTrue(model.display.feedLost)
         assertEquals(t("08:01:00"), model.display.lastGoodAt)
+        model.imOff()
+    }
+
+    // Live stops (the wrapper runs under runBlocking here: Main.immediate is not unit-testable without kotlinx-coroutines-test)
+
+    private fun stopsOf(service: Service) = service.journey.stops
+
+    private suspend fun Harness.waitForPolls(baseline: Int, n: Int = 1) {
+        waitUntil { provider.detailCalls >= baseline + n }
+        repeat(50) { yield() }
+    }
+
+    @Test fun liveStops_startAsTheConfirmSnapshotsStops() = run {
+        assertEquals(emptyList<Stop>(), model.liveStops)
+        tracking()
+        assertEquals(stopsOf(ServiceBuilder.happyPath()), model.liveStops)
+        assertFalse(model.routeChanged)
+        model.imOff()
+    }
+
+    @Test fun liveStops_updateAfterASuccessfulPollWithNoExtraProviderCalls() = run {
+        tracking()
+        val baseline = provider.detailCalls
+        val refreshed = ServiceBuilder.happyPath(destinationEstimate = "08:57:00")
+        provider.details = { refreshed }
+        clock.tick(60.0)
+        waitUntil { model.liveStops == stopsOf(refreshed) }
+        waitForPolls(baseline)
+        assertEquals("one tracker poll, one provider call: the wrapper adds none", 1, provider.detailCalls - baseline)
+        assertEquals(1, provider.boardCalls)
+        assertEquals(t("08:57:00"), model.display.eta)
+        model.imOff()
+    }
+
+    @Test fun aFailedPoll_leavesLiveStopsAlone() = run {
+        tracking()
+        val before = model.liveStops
+        val baseline = provider.detailCalls
+        provider.details = { throw ProviderError.Network("offline") }
+        clock.tick(60.0)
+        waitForPolls(baseline)
+        assertEquals(1, provider.detailCalls - baseline)
+        assertEquals(before, model.liveStops)
+        assertFalse(model.routeChanged)
+        model.imOff()
+    }
+
+    @Test fun aRefreshOfAnotherServiceId_isIgnored() = run {
+        tracking()
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00", id = "gb-nr:OTHER:2026-09-13"), model.trackerGeneration)
+        assertEquals(before, model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun aRefreshWithTheCurrentToken_isApplied() = run {
+        tracking()
+        val refreshed = ServiceBuilder.happyPath(destinationEstimate = "09:10:00")
+        model.serviceRefreshed(refreshed, model.trackerGeneration)
+        assertEquals(stopsOf(refreshed), model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun aStaleToken_isIgnoredAfterImOffAndANewStartOfTheSameTrain() = run {
+        tracking()
+        val oldToken = model.trackerGeneration
+        model.imOff()
+        model.returnHome()
+        tracking()
+        assertTrue(model.trackerGeneration != oldToken)
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00"), oldToken)
+        assertEquals(before, model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun aRefresh_isIgnoredAfterImOff() = run {
+        tracking()
+        val token = model.trackerGeneration
+        model.imOff()
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00"), token)
+        assertEquals(before, model.liveStops)
+        assertTrue("imOff bumps the token", model.trackerGeneration != token)
+    }
+
+    @Test fun aRefresh_isIgnoredAfterArrival() = run {
+        tracking()
+        val token = model.trackerGeneration
+        model.handle(TrackerEvent.Arrived(t("08:52:00")))
+        assertEquals(SessionPhase.Ended(EndReason.ARRIVED), model.phase)
+        assertTrue("arrival bumps the token", model.trackerGeneration != token)
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00"), token)
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00"), model.trackerGeneration)
+        assertEquals(before, model.liveStops)
+    }
+
+    @Test fun returnHome_clearsLiveStopsAndRouteChangedAndBumpsTheToken() = run {
+        tracking()
+        val token = model.trackerGeneration
+        model.serviceRefreshed(ServiceBuilder.service(listOf(ServiceBuilder.stop("WAT"))), token)
+        assertTrue(model.routeChanged)
+        model.imOff()
+        model.returnHome()
+        assertEquals(emptyList<Stop>(), model.liveStops)
+        assertFalse(model.routeChanged)
+        assertTrue(model.trackerGeneration > token)
+    }
+
+    @Test fun anUnchangedRefresh_doesNotRepublish() = run {
+        tracking()
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(), model.trackerGeneration)
+        assertSame("an equal list must not be assigned", before, model.liveStops)
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "08:58:00"), model.trackerGeneration)
+        assertNotSame("a changed list is assigned", before, model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun aRefreshedListWithoutTheDestination_keepsTheLastTimelineAndFlagsTheRoute() = run {
+        tracking()
+        val kept = model.liveStops
+        val noBsk = ServiceBuilder.service(listOf(
+            ServiceBuilder.stop("WAT"),
+            ServiceBuilder.stop("WOK", scheduledArrival = "08:23:00", estimatedArrival = "08:27:00")))
+        model.serviceRefreshed(noBsk, model.trackerGeneration)
+        assertSame(kept, model.liveStops)
+        assertTrue(model.routeChanged)
+        val back = ServiceBuilder.happyPath(destinationEstimate = "08:55:00")
+        model.serviceRefreshed(back, model.trackerGeneration)
+        assertFalse(model.routeChanged)
+        assertEquals(stopsOf(back), model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun routeChanged_isClearedWhenANewJourneyBegins() = run {
+        tracking()
+        model.serviceRefreshed(ServiceBuilder.service(listOf(ServiceBuilder.stop("WAT"))), model.trackerGeneration)
+        assertTrue(model.routeChanged)
+        model.imOff()
+        model.returnHome()
+        tracking()
+        assertFalse(model.routeChanged)
+        model.imOff()
+    }
+
+    @Test fun resume_wiresLiveStopsFromTheFreshSnapshotAndKeepsThemLive() = resumeRun {
+        model.resumeIfNeeded()
+        assertEquals(ServiceBuilder.happyPath().journey.stops, model.liveStops)
+        clock.awaitSleepCount(1)
+        val refreshed = ServiceBuilder.happyPath(destinationEstimate = "08:57:00")
+        scripted.details = { refreshed }
+        clock.tick(60.0)
+        waitUntil { model.liveStops == refreshed.journey.stops }
         model.imOff()
     }
 

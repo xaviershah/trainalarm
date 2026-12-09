@@ -18,6 +18,10 @@ final class SessionModel {
     private(set) var permissionWarnings: [PermissionKind] = []
     private(set) var trackerConfig: TrackerConfig?
     private(set) var display = TrackingDisplay()
+    /// The tracked train's stops, kept live by the tracker's own polls (no extra requests). Both screens read this.
+    private(set) var liveStops: [Stop] = []
+    /// True while the latest refresh could not be drawn as a route (the destination dropped out): `liveStops` keeps the last good list.
+    private(set) var routeChanged = false
     private(set) var isFindingNearest = false
     private(set) var nearestFailure: NearestFailure?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
@@ -44,6 +48,9 @@ final class SessionModel {
     /// Bumped by `start`, `returnHome` and `resumeIfNeeded`; a resume fetch from before drops its result.
     @ObservationIgnored private var resumeGeneration = 0
     @ObservationIgnored private var tracker: JourneyTracker?
+    /// Bumped by `beginTracking`, `imOff`, `returnHome` and arrival; a refresh carrying an older token is dropped.
+    private(set) var trackerGeneration = 0
+    @ObservationIgnored private var trackedServiceId: String?
     /// True while `resumeIfNeeded` is fetching; picking, choosing and starting are ignored meanwhile.
     private(set) var isResuming = false
 
@@ -203,7 +210,15 @@ final class SessionModel {
             boardingId: from.id, destinationId: to.id,
             destinationCoordinate: to.hasCoordinate ? Coordinate(latitude: to.latitude, longitude: to.longitude) : nil,
             config: config)
-        let tracker = JourneyTracker(plan: plan, snapshot: service, provider: provider,
+        trackerGeneration += 1
+        let token = trackerGeneration
+        trackedServiceId = service.id
+        liveStops = service.journey.stops
+        routeChanged = false
+        let stopsProvider = StopsReportingProvider(base: provider, serviceId: service.id) { [weak self] refreshed in
+            self?.serviceRefreshed(refreshed, token: token)
+        }
+        let tracker = JourneyTracker(plan: plan, snapshot: service, provider: stopsProvider,
                                      locationSource: location,
                                      scheduler: ReportingScheduler(base: scheduler) { [weak self] fireAt in
                                          self?.alarmScheduled(fireAt)
@@ -258,6 +273,7 @@ final class SessionModel {
     /// Stops the tracker, cancels the alarm and ends the session.
     func imOff() async {
         endEventCollection()
+        trackerGeneration += 1   // a poll still in flight must not touch the stops after this
         activeJourneys.clear()   // first, so nothing below can leave a record behind
         resumeGeneration += 1    // an in-flight resume must not start a tracker after this
         if let tracker { await tracker.stop() } else { await scheduler.cancel() }   // the tracker's stop cancels the alarm itself
@@ -268,6 +284,7 @@ final class SessionModel {
 
     /// Every route to `.ended` goes through here, so the saved journey can never outlive the session.
     private func end(_ reason: EndReason) {
+        trackerGeneration += 1
         activeJourneys.clear()
         phase = .ended(reason)
     }
@@ -285,6 +302,10 @@ final class SessionModel {
         blockedPermission = nil
         permissionWarnings = []
         display = TrackingDisplay()
+        trackerGeneration += 1
+        trackedServiceId = nil
+        liveStops = []
+        routeChanged = false
         phase = .selecting
     }
 
@@ -365,6 +386,20 @@ final class SessionModel {
                 serviceId: confirm.service.id, boardingId: from.id, destinationId: to.id,
                 leadMinutes: lead, alarmAt: fireAt, eta: display.eta))
         }
+    }
+
+    /// A poll for the tracked train succeeded. Ignored for a stale token, another service, or a session that is not running.
+    /// Unchanged stops are not assigned (no republish); stops that would not draw as a route keep the last good list.
+    func serviceRefreshed(_ service: Service, token: Int) {
+        guard token == trackerGeneration, service.id == trackedServiceId, phase == .tracking || phase == .ringing else { return }
+        let stops = service.journey.stops
+        guard let from, let to else { return }
+        guard RouteTimeline.make(stops: stops, from: from.id, to: to.id, now: clock.now()) != nil else {
+            if !routeChanged { routeChanged = true }
+            return
+        }
+        if routeChanged { routeChanged = false }
+        if stops != liveStops { liveStops = stops }
     }
 
     /// Passes every call through and reports each success to the model.

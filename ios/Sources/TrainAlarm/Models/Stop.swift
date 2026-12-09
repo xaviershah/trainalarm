@@ -36,4 +36,9 @@ struct Stop: Equatable {
     var bestArrival: Date? {
         estimatedArrival ?? scheduledArrival
     }
+
+    /// Best-known departure time: live estimate if we have one, else the timetable.
+    var bestDeparture: Date? {
+        estimatedDeparture ?? scheduledDeparture
+    }
 }

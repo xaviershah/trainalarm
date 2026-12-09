@@ -25,21 +25,31 @@ import kotlinx.coroutines.launch
  * Scripted trains for demo mode and screenshots. Debug builds only. All times are relative to the clock at
  * the moment the provider was made, and stay fixed after that. No real alarm is ever armed (see [DemoAlarmScheduler]).
  */
-class DemoProvider(clock: TrackerClock, underway: Boolean = false) : TrainDataProvider {
-    /** Minutes from the epoch to the first train's departure: 100 minutes ago when [underway], so the route strip is part-way along. */
-    private val firstTrainDeparture = if (underway) -100L else 20L
+class DemoProvider(clock: TrackerClock, underway: Boolean = false, atStop: Boolean = false, long: Boolean = false) : TrainDataProvider {
+    /** The first train has arrived at every stop whose arrival is not in the future. */
+    private val underway = underway || atStop
+
+    /**
+     * Minutes from the epoch to the first train's departure: 100 minutes ago when [underway], so the timeline is part-way
+     * along; one minute into the dwell at the first intermediate stop when [atStop].
+     */
+    private val firstTrainDeparture = if (atStop) -(route[1].minutes + 1) else if (underway) -100L else 20L
+
+    /** [long] swaps in the ten-stop route (still KGX to EDB). */
+    private val calls = if (long) longRoute else route
 
     /** Fixed when the provider is made: a later poll must see the same timetable, or the ETA would drift. */
     private val epoch = clock.now()
 
-    private class Call(val crs: String, val name: String, val minutes: Long)
+    /** [minutes] is the scheduled arrival; an intermediate stop departs [dwell] minutes later. */
+    private class Call(val crs: String, val name: String, val minutes: Long, val dwell: Long = 0)
     private class Train(val id: String, val departsInMinutes: Long, val delay: Long, val cancelled: Boolean)
 
     override suspend fun searchStations(query: String): List<Station> = emptyList()
 
     override suspend fun departureBoard(station: Station, from: Instant, callingAt: Station?): List<Service> {
         if (station.id != "KGX") return emptyList()
-        if (callingAt != null && route.drop(1).none { it.crs == callingAt.id }) return emptyList()
+        if (callingAt != null && calls.drop(1).none { it.crs == callingAt.id }) return emptyList()
         return trains.map { service(it, summaryOnly = true) }
     }
 
@@ -51,20 +61,23 @@ class DemoProvider(clock: TrackerClock, underway: Boolean = false) : TrainDataPr
     private fun service(train: Train, summaryOnly: Boolean): Service {
         val base = epoch.truncatedTo(ChronoUnit.MINUTES)
             .plusSeconds((if (train.id == "demo-1") firstTrainDeparture else train.departsInMinutes) * 60)
-        val stops = route.mapIndexed { index, call ->
+        val stops = calls.mapIndexed { index, call ->
             val scheduled = base.plusSeconds(call.minutes * 60)
+            val leaves = scheduled.plusSeconds(call.dwell * 60)
             val estimated = if (train.cancelled) null else scheduled.plusSeconds(train.delay * 60)
+            val estimatedLeaves = if (train.cancelled) null else leaves.plusSeconds(train.delay * 60)
             val isOrigin = index == 0
+            val arrived = underway && train.id == "demo-1" && !isOrigin && !scheduled.isAfter(epoch)
             Stop(
                 station = Station(call.crs, call.name, 0.0, 0.0),
                 scheduledArrival = if (isOrigin) null else scheduled,
-                scheduledDeparture = scheduled,
+                scheduledDeparture = leaves,
                 estimatedArrival = if (isOrigin) null else estimated,
-                estimatedDeparture = estimated,
+                estimatedDeparture = estimatedLeaves,
                 isArrivalCancelled = train.cancelled && !isOrigin,
                 isDepartureCancelled = train.cancelled,
                 displayAs = if (train.cancelled) StopDisplay.CANCELLED else StopDisplay.CALL,
-                hasArrived = false
+                hasArrived = arrived
             )
         }
         val shown = if (summaryOnly) listOf(stops.first()) else stops
@@ -73,8 +86,15 @@ class DemoProvider(clock: TrackerClock, underway: Boolean = false) : TrainDataPr
 
     private companion object {
         val route = listOf(
-            Call("KGX", "London Kings Cross", 0), Call("PBO", "Peterborough", 45),
-            Call("NCL", "Newcastle", 190), Call("BWK", "Berwick-upon-Tweed", 220), Call("EDB", "Edinburgh", 250)
+            Call("KGX", "London Kings Cross", 0), Call("PBO", "Peterborough", 45, 3),
+            Call("NCL", "Newcastle", 190, 2), Call("BWK", "Berwick-upon-Tweed", 220, 3), Call("EDB", "Edinburgh", 250)
+        )
+        /** The long variant for the collapsed timeline: ten stops, same ends. */
+        val longRoute = listOf(
+            Call("KGX", "London Kings Cross", 0), Call("SVG", "Stevenage", 25, 2), Call("PBO", "Peterborough", 45, 3),
+            Call("GRA", "Grantham", 65, 2), Call("DON", "Doncaster", 90, 3), Call("YRK", "York", 125, 3),
+            Call("DAR", "Darlington", 155, 2), Call("NCL", "Newcastle", 190, 2),
+            Call("BWK", "Berwick-upon-Tweed", 220, 3), Call("EDB", "Edinburgh", 250)
         )
         val trains = listOf(
             Train("demo-1", 20, 0, false), Train("demo-2", 50, 4, false), Train("demo-3", 80, 0, true)

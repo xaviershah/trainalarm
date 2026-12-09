@@ -43,6 +43,14 @@ Stage 5 types (built, unit-tested, device-pending), same layer on both platforms
 | `ProviderError.rateLimited(retryAfter:)` | `Providers/` | `provider/` |
 | `PermissionKind.backgroundLocation` (settings-only: in neither required nor optional kinds) | `SystemPermissions`, `SettingsView` | `SystemPermissions.kt`, `SettingsScreen.kt` |
 
+Route timeline types (unit-tested, iOS seen in the simulator, Android never seen), same layer on both platforms:
+
+| Type | iOS | Android |
+|---|---|---|
+| `RouteTimeline` (pure: rows, passed/next state, estimated position; replaces `RouteProgress`) | `App/RouteTimeline.swift` | `RouteTimeline.kt` |
+| `RouteTimelineText` (pure: header, row labels, "Times as of") | `App/RouteTimelineText.swift` | `RouteTimelineText.kt` |
+| `StopsReportingProvider` (wrapper that hands the latest stops to `SessionModel`, no extra calls) | `App/StopsReportingProvider.swift` | `StopsReportingProvider.kt` |
+
 A new feature is built on **both** platforms, in the matching layer.
 
 ## Key decisions
