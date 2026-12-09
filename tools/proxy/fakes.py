@@ -181,6 +181,12 @@ class HarnessCase(unittest.TestCase):
         self.logs = []
         self.start()
 
+    def wait_logs(self, count=1, timeout=3.0):
+        """The server writes its log line after it sends the reply, so poll (real time, bounded) before asserting on it."""
+        end = time.monotonic() + timeout
+        while len(self.logs) < count and time.monotonic() < end:
+            time.sleep(0.01)
+
     def start(self, upstream_timeout=5.0, log="list", **overrides):
         self.stop_proxy()
         values = dict(

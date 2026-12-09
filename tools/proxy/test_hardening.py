@@ -1,6 +1,7 @@
 import contextlib
 import io
 import socket
+import time
 import unittest
 from unittest import mock
 
@@ -59,6 +60,7 @@ class SecretHygieneTests(HarnessCase):
             s.sendall(b"GET /gb-nr/location%0d%0aFAKE-LOG-LINE?code=KGX HTTP/1.1\r\nHost: x\r\n\r\n")
             reply = s.recv(4096)
         self.assertTrue(reply.startswith(b"HTTP/1.0 404"))
+        self.wait_logs()
         line = "\n".join(self.logs)
         self.assertEqual(len(self.logs), 1)
         self.assertNotIn("\n", self.logs[0])
@@ -81,7 +83,8 @@ class SecretHygieneTests(HarnessCase):
                 self.assertTrue(reply == b"" or reply.startswith(b"HTTP/1.0 400"), reply[:40])
                 self.assertNotIn(b" 200 ", reply[:20])
                 self.assertEqual(self.up.requests, [])
-                for line in self.logs:
+                time.sleep(0.05)  # a rejected request may log (or not); give a late line time to appear before checking none is unsanitised
+                for line in list(self.logs):
                     self.assertNotIn("\n", line)
                     self.assertNotIn("\r", line)
                     self.assertNotIn("FAKE-LOG-LINE", line)
@@ -99,6 +102,7 @@ class SecretHygieneTests(HarnessCase):
 
     def test_log_line_has_method_sanitised_path_status_and_duration_only(self):
         self.get("/gb-nr/location?code=SECRETQUERY", headers={"X-Secret": "SECRETHEADER"})
+        self.wait_logs()
         self.assertEqual(len(self.logs), 1)
         line = self.logs[0]
         self.assertIn("GET", line)
@@ -110,6 +114,7 @@ class SecretHygieneTests(HarnessCase):
 
     def test_log_path_is_truncated(self):
         self.get("/" + "a" * 5000)
+        self.wait_logs()
         self.assertLess(len(self.logs[0]), 300)
 
 

@@ -129,6 +129,7 @@ class UpstreamFailureTests(HarnessCase):
         self.assert_502(self.get(BOARD))
         self.assert_502(self.get(BOARD))
         self.assertEqual(len(self.up.requests), 2)  # the failure was not cached
+        self.wait_logs(2)
         self.assertIn("IncompleteRead", "\n".join(self.logs))
 
     def test_chunked_body_cut_mid_stream_is_502_and_not_cached(self):
@@ -165,6 +166,7 @@ class UpstreamFailureTests(HarnessCase):
         t0 = time.monotonic()
         self.assert_502(self.get(BOARD))
         self.assertLess(time.monotonic() - t0, 2.0)
+        self.wait_logs()
         self.assertIn("upstream_error=", self.logs[-1])
 
     def test_failure_responses_leak_no_detail(self):
