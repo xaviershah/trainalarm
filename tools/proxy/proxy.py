@@ -283,6 +283,8 @@ class Core:
             resp = conn.getresponse()
             chunks, size = [], 0
             while True:
+                if resp.isclosed():  # the reply ended and http.client closed the socket: touching it would raise EBADF on Python 3.12+
+                    break
                 sock.settimeout(min(self.timeout, remaining()))
                 chunk = resp.read1(65536)
                 if not chunk:
