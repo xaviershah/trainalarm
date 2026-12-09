@@ -42,6 +42,7 @@ enum FieldLogFormat {
         switch error {
         case .network: return "network"
         case .http(let code): return "http(\(code))"
+        case .rateLimited: return "http(429)"
         case .malformed: return "malformed"
         case .notImplemented: return "notImplemented"
         }

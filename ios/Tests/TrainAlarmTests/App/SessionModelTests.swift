@@ -20,6 +20,7 @@ final class SessionModelTests: XCTestCase {
     final class FakePermissions: PermissionsGateway {
         var requiredKinds: [PermissionKind] = [.alarm]
         var optionalKinds: [PermissionKind] = [.location]
+        var settingsOnlyKinds: [PermissionKind] = [.backgroundLocation]
         var statuses: [PermissionKind: PermissionStatus] = [.alarm: .granted, .location: .granted]
         var answers: [PermissionKind: PermissionStatus] = [:]
         private(set) var requested: [PermissionKind] = []
@@ -37,6 +38,7 @@ final class SessionModelTests: XCTestCase {
         let clock: FakeClock
         let permissions: FakePermissions
         let settings: SettingsStore
+        let journeys: InMemoryActiveJourneyStore
         let wat: Station
         let bsk: Station
     }
@@ -55,11 +57,12 @@ final class SessionModelTests: XCTestCase {
         let clock = FakeClock(start: ServiceBuilder.time(now))
         let permissions = FakePermissions()
         let settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
+        let journeys = InMemoryActiveJourneyStore()
         let model = SessionModel(provider: provider, scheduler: scheduler, directory: directory,
                                  location: FakeLocationSource(), clock: clock, permissions: permissions, settings: settings,
-                                 onTrackerEvent: onTrackerEvent)
+                                 onTrackerEvent: onTrackerEvent, activeJourneys: journeys)
         return Harness(model: model, provider: provider, scheduler: scheduler, clock: clock, permissions: permissions,
-                       settings: settings, wat: directory.station(crs: "WAT")!, bsk: directory.station(crs: "BSK")!)
+                       settings: settings, journeys: journeys, wat: directory.station(crs: "WAT")!, bsk: directory.station(crs: "BSK")!)
     }
 
     /// Picks WAT to BSK, loads the board, and chooses the first train.
@@ -108,6 +111,15 @@ final class SessionModelTests: XCTestCase {
     func testHttp429ShowsTheRateLimitedState() async throws {
         let h = try makeHarness()
         h.provider.board = .failure(ProviderError.http(429))
+        h.model.selectFrom(h.wat)
+        h.model.selectTo(h.bsk)
+        await h.model.loadBoard()
+        XCTAssertEqual(h.model.board, .rateLimited)
+    }
+
+    func testRateLimitedShowsTheRateLimitedState() async throws {
+        let h = try makeHarness()
+        h.provider.board = .failure(ProviderError.rateLimited(retryAfter: 30))
         h.model.selectFrom(h.wat)
         h.model.selectTo(h.bsk)
         await h.model.loadBoard()
@@ -218,6 +230,17 @@ final class SessionModelTests: XCTestCase {
         await h.model.imOff()
     }
 
+    func testStartNeverRequestsTheSettingsOnlyBackgroundLocationPermission() async throws {
+        let h = try makeHarness()
+        h.permissions.statuses[.backgroundLocation] = .notDetermined
+        h.permissions.statuses[.location] = .notDetermined
+        await confirmed(h)
+        await h.model.start()
+        XCTAssertFalse(h.permissions.requested.contains(.backgroundLocation))
+        XCTAssertFalse(h.model.permissionWarnings.contains(.backgroundLocation))
+        await h.model.imOff()
+    }
+
     func testAGrantedLocationPermissionLeavesTheNoticeOff() async throws {
         let h = try makeHarness()            // location is granted by default
         await confirmed(h)
@@ -274,6 +297,63 @@ final class SessionModelTests: XCTestCase {
         h.model.returnHome()
         XCTAssertEqual(h.model.phase, .selecting)
         XCTAssertEqual(h.model.board, .idle)
+    }
+
+    // MARK: Active journey record
+
+    private func oldRecord() -> ActiveJourneyRecord {
+        ActiveJourneyRecord(serviceId: "OLD", boardingId: "WAT", destinationId: "WOK", leadMinutes: 5,
+                            alarmAt: t("06:00:00"), eta: t("06:10:00"))
+    }
+
+    func testTheRecordIsSavedOnceTheSchedulerAcceptsTheFirstAlarm() async throws {
+        let h = try makeHarness()
+        h.journeys.save(oldRecord())
+        await tracking(h)
+        XCTAssertEqual(h.journeys.load(), ActiveJourneyRecord(
+            serviceId: ServiceBuilder.happyPathId, boardingId: "WAT", destinationId: "BSK", leadMinutes: 15,
+            alarmAt: t("08:37:00"), eta: t("08:52:00")))
+        await h.model.imOff()
+    }
+
+    func testARefusedScheduleKeepsTheOldRecord() async throws {
+        let h = try makeHarness()
+        h.journeys.save(oldRecord())
+        h.scheduler.failuresRemaining = 1
+        await tracking(h)
+        await waitUntil { h.model.display.alarmNotSet }
+        XCTAssertEqual(h.journeys.load(), oldRecord())
+        h.clock.tick(advancing: 60)          // the retry is accepted
+        await waitUntil { h.journeys.load() != oldRecord() }
+        XCTAssertEqual(h.journeys.load()?.alarmAt, t("08:37:00"))
+        await h.model.imOff()
+    }
+
+    func testImOffClearsTheRecord() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        XCTAssertNotNil(h.journeys.load())
+        await h.model.imOff()
+        XCTAssertNil(h.journeys.load())
+    }
+
+    func testArrivalClearsTheRecord() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        XCTAssertNotNil(h.journeys.load())
+        await h.model.handle(.arrived(at: t("08:52:00")))
+        XCTAssertEqual(h.model.phase, .ended(.arrived))
+        XCTAssertNil(h.journeys.load())
+    }
+
+    func testAnAcceptedScheduleAfterTheSessionEndedDoesNotLeaveARecord() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        await h.model.imOff()
+        XCTAssertNil(h.journeys.load())
+        h.clock.tick(advancing: 60)
+        await Task.yield()
+        XCTAssertNil(h.journeys.load())
     }
 
     // MARK: Stale results (generation guards)

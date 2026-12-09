@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Shown over the lock screen while the alarm rings. If the process was started by the alarm itself
- * (no session in memory, resume is Stage 5) it shows the screen without a countdown.
+ * (no session in memory yet) it shows the screen without a countdown.
  */
 class AlarmActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

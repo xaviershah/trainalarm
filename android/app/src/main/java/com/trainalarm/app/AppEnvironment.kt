@@ -10,6 +10,7 @@ import com.trainalarm.app.fieldlog.FieldLogFormat
 import com.trainalarm.app.fieldlog.LoggingLocationSource
 import com.trainalarm.app.fieldlog.LoggingProvider
 import com.trainalarm.app.fieldlog.LoggingScheduler
+import com.trainalarm.app.tracking.KeyValuesActiveJourneyStore
 import com.trainalarm.app.tracking.LocationSource
 import com.trainalarm.app.tracking.TrackerEvent
 import com.trainalarm.app.alarm.ExactAlarmScheduler
@@ -26,6 +27,7 @@ import com.trainalarm.app.provider.RttProvider
 import com.trainalarm.app.provider.StationDirectory
 import com.trainalarm.app.provider.TrainDataProvider
 import com.trainalarm.app.tracking.PlatformLocationSource
+import com.trainalarm.app.tracking.ServiceBackgroundHost
 import com.trainalarm.app.tracking.SystemTrackerClock
 import java.time.Instant
 import java.time.LocalDate
@@ -47,7 +49,7 @@ class SwitchablePrompter : PermissionPrompter {
 /**
  * The composition root: builds the real app (RTT provider, exact alarms, platform GPS) or, in debug builds
  * without a token or with the `scenario` intent extra, the demo app. One per process, so the session
- * survives Activity recreation. A killed process ends the session (resume is Stage 5).
+ * survives Activity recreation. A killed process is picked up again by `resumeJourneyIfReal`, called from the Activity and from `TrackingService`.
  */
 class AppEnvironment private constructor(
     val model: SessionModel,
@@ -56,8 +58,21 @@ class AppEnvironment private constructor(
     val liveDataSetUp: Boolean,
     val isDemo: Boolean,
     val opensSettings: Boolean,
-    val applyScenario: (suspend () -> Unit)?
+    val applyScenario: (suspend () -> Unit)?,
+    private val scope: CoroutineScope
 ) {
+    /**
+     * Picks a killed journey up again. Called from `MainActivity.onCreate` and from a null-intent restart of
+     * `TrackingService` (best-effort and unconfirmed on a device). A second call is a no-op. Never in the demo.
+     * [onFinished] gets true when a journey is being tracked afterwards.
+     */
+    fun resumeJourneyIfReal(onFinished: (Boolean) -> Unit = {}) {
+        scope.launch { resumeAndReport(isDemo, model, onFinished) { Log.w("TrainAlarm", "resume failed", it) } }
+    }
+
+    /** The service's "I'm off" action: ends the journey in this environment's scope. */
+    fun imOff() { scope.launch { model.imOff() } }
+
     companion object {
         @Volatile private var instance: AppEnvironment? = null
 
@@ -74,7 +89,7 @@ class AppEnvironment private constructor(
 
             val demo = DemoEntry.create(scenarioExtra, token == null, directory, settings, scope, demoSpeed)
             if (demo != null) {
-                return AppEnvironment(demo.model, settings, prompter, true, true, demo.opensSettings, onceOnly(demo.apply))
+                return AppEnvironment(demo.model, settings, prompter, true, true, demo.opensSettings, onceOnly(demo.apply), scope)
             }
             val location = PlatformLocationSource(context)
             val fieldLog = FieldLogEntry.create(context)
@@ -102,12 +117,44 @@ class AppEnvironment private constructor(
                 permissions = SystemPermissions(AndroidPermissionPlatform(context, prompter), KeyValuesAskedStore(keyValues)),
                 settings = settings, scope = scope, locationControl = location.asControl(),
                 onAlarmError = { message, error -> Log.e("TrainAlarm", message, error) },
-                onTrackerEvent = fieldLog?.let { sink -> { event: TrackerEvent -> sink.log(FieldLogFormat.event(event)) } }
+                onTrackerEvent = fieldLog?.let { sink -> { event: TrackerEvent -> sink.log(FieldLogFormat.event(event)) } },
+                activeJourneys = KeyValuesActiveJourneyStore(keyValues),
+                battery = SystemBatteryOptimisation(context),
+                backgroundHost = ServiceBackgroundHost(context)
             )
             scope.launch { AlarmEvents.ringing.collect { if (it) model.alarmRang() } }
-            return AppEnvironment(model, settings, prompter, token != null, false, false, null)
+            return AppEnvironment(model, settings, prompter, token != null, false, false, null, scope)
         }
     }
+}
+
+/**
+ * Resumes and tells [onFinished] whether a journey is tracked. Any failure other than cancellation is logged
+ * and reported as false, so a throwing store or scheduler can neither crash the process nor leave the caller waiting.
+ */
+private const val RESUME_WAIT_POLL_MILLIS = 20L
+private const val MAX_RESUME_WAIT_POLLS = 1500   // about 30 s
+
+internal suspend fun resumeAndReport(isDemo: Boolean, model: SessionModel, onFinished: (Boolean) -> Unit, onError: (Exception) -> Unit) {
+    val tracking = try {
+        resumeUnlessDemo(isDemo, model)
+        // resumeIfNeeded returns at once when another resume (e.g. the Activity's) is in flight: wait for it, so the
+        // caller sees the real outcome and a service restart does not stop itself during a legitimate resume.
+        var waited = 0
+        while (model.isResuming && waited < MAX_RESUME_WAIT_POLLS) { kotlinx.coroutines.delay(RESUME_WAIT_POLL_MILLIS); waited += 1 }
+        !isDemo && model.phase == SessionPhase.Tracking
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        onError(e)
+        false
+    }
+    onFinished(tracking)
+}
+
+/** The demo has no real alarm to pick up, so it never resumes. */
+internal suspend fun resumeUnlessDemo(isDemo: Boolean, model: SessionModel) {
+    if (!isDemo) model.resumeIfNeeded()
 }
 
 /** The scenario is applied once, even if the Activity is recreated (a second run would start a second tracker). */

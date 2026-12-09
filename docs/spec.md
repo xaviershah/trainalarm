@@ -86,7 +86,7 @@ confirm hands-on before relying on it.
 - **Feed outage**: fall back to last-known trajectory + GPS-derived pace;
   keep retrying the live poll on schedule.
 
-Poll interval: roughly every 30–60s while a journey is active.
+Poll interval: 60s base while a journey is active; 90s when the alarm is 20 to 60 minutes away and 180s when it is more than 60 minutes away (`PollCadence`, Stage 5). After a 429 the next poll waits at least `Retry-After`, with a doubling backoff capped at 600s.
 
 ## 5. Alarm delivery
 
@@ -159,8 +159,7 @@ Poll interval: roughly every 30–60s while a journey is active.
    flapping, the past-fire clamp, scheduler refusal and arrival, including the
    60s reschedule threshold; all unit-tested, no UI. The pure `JourneyMonitor`
    holds the logic; `JourneyTracker` is the poll loop and event stream.
-   The real `AlarmScheduler` implementations arrived in Stage 3. The real clock, GPS plumbing and app wiring arrived in Stage 4. Not done: background execution
-   (Stage 5). On Android a blocking `HttpURLConnection` read cannot be
+   The real `AlarmScheduler` implementations arrived in Stage 3. The real clock, GPS plumbing and app wiring arrived in Stage 4. Background execution is built in Stage 5 (device-pending). On Android a blocking `HttpURLConnection` read cannot be
    interrupted, so `stop()` can lag by up to the 10s timeout. Once an alarm's
    scheduled time has passed, a later slip never re-arms it. Tracking ends
    itself only on arrival: while the destination is lost or cancelled or the
@@ -186,14 +185,28 @@ Poll interval: roughly every 30–60s while a journey is active.
    debug demo mode needing no token, and screenshots in `docs/ui-screenshots/`. The Android screens compiled,
    passed tests and lint, but were never seen (no emulator), so there are no Android screenshots yet. Not done:
    the GPS-pace estimate while moving, alarm delivery (the iOS ring signal, the AlarmKit button text and
-   tint and the Settings test alarm are unit-tested but not checked on a device), and background tracking (Stage 5). The lead-time ruler picks any whole minute from 1 to 30 (a follow-up to Stage 4): the iOS ruler and its four screenshots were seen in the simulator; the Android ruler was compiled and unit-tested only, never seen.
+   tint and the Settings test alarm are unit-tested but not checked on a device), and background tracking (built in Stage 5, device-pending). The lead-time ruler picks any whole minute from 1 to 30 (a follow-up to Stage 4): the iOS ruler and its four screenshots were seen in the simulator; the Android ruler was compiled and unit-tested only, never seen.
 4b. Map screen — own spec: the route map from the UX reference, with its attribution, once a map
    library is chosen.
 5. Background-reliability hardening — dedicated stage; this is the #1
    failure mode across every competitor found in research.
+   **Status: built and unit-tested on both platforms, device-pending. NOT DONE.**
+   Built (spec: `docs/superpowers/specs/2026-12-08-stage-5-background-tracking-design.md`): a persisted active
+   journey and `SessionModel.resumeIfNeeded()` (resume after the app is killed, never re-ringing an alarm that
+   has passed); `Retry-After` parsing, `PollCadence` (60 s base, 90 s / 180 s when far) and 429 backoff; a
+   settings-only `backgroundLocation` permission (Always on iOS, `ACCESS_BACKGROUND_LOCATION` on Android);
+   iOS `CLBackgroundActivitySession`, background updates and significant-change monitoring; an Android
+   `location` foreground service with an "I'm off" action, a battery-settings row and truthful footer copy.
+   Ships when: the checks in `docs/device-test-stage5.md` pass on a real iPhone and a real Android 14+ phone.
+   Unproven (no check has been run): a Swift sleep and `URLSession` loop staying alive while backgrounded on
+   iOS; relaunch after a force-quit and creating the background session from a relaunch on iOS 26; the iOS
+   `CLLocationManager` property combination; the Android `START_STICKY` restart from the background, swipe
+   from recents (OEM variation), whether the service notification can be dismissed; and the behaviour of a real
+   429. Android has never been seen on a device, so all Android Stage 5 UI and the Stage 3 alarm tests are
+   still pending. CI green says nothing about device behaviour.
 6. Closed beta (TestFlight / Play internal testing). Release gates, all open:
    - a live capture of a board and a service on a British Summer Time date (the 2026-12-07 captures are GMT, so the offset-less local-time rule is not yet proven against BST);
-   - honour `Retry-After` and adapt the poll cadence (a session polls once a minute, about 60 requests an hour, against a 100 an hour limit);
+   - `Retry-After` and the slower cadence are built and unit-tested in Stage 5 (60 s base, 90/180 s when far, 429 backoff); how a real 429 behaves on a device is unproven, so the gate stays open until a log shows one handled or a beta run stays under 100 requests an hour;
    - a backend proxy, so no RTT token ships in the app;
    - the commercial agreement with Realtime Trains, and credit to them in the app;
    - a check of the fixture terms (the live-derived fixtures are checked into the repo).

@@ -19,7 +19,7 @@ struct TrackingView: View {
                 alarmCard(display)
                 if let progress = routeProgress(now) { RouteStripView(progress: progress, from: model.from?.name ?? "", to: model.to?.name ?? "") }
                 ForEach(TrackingCards.make(display: display, destination: model.to?.name ?? "Your stop"), id: \.title) { StateCardView(card: $0) }
-                Text("Keep the app open for live updates.").font(.footnote).foregroundStyle(c.muted)
+                Text(TrackingCards.footer(locationOff: display.locationOff)).font(.footnote).foregroundStyle(c.muted)
             }
             .padding(18)
         }

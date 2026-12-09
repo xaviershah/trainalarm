@@ -69,6 +69,7 @@ class RttAccessTokenSource(
             } catch (e: IOException) {
                 throw ProviderError.Network(e.message ?: "I/O failure", e)
             }
+            if (result.status == 429) throw ProviderError.RateLimited(RetryAfter.parse(result.headers))
             if (result.status !in 200..299) throw ProviderError.Http(result.status)
             val json = try { JSONObject(result.body) } catch (e: JSONException) {
                 throw ProviderError.Malformed("access-token response was not JSON", e)
@@ -93,6 +94,7 @@ class RttAccessTokenSource(
     private fun failureKind(e: ProviderError): String = when (e) {
         is ProviderError.Network -> "network"
         is ProviderError.Http -> "http(${e.code})"
+        is ProviderError.RateLimited -> "http(429)"
         is ProviderError.Malformed -> "malformed"
         is ProviderError.NotImplemented -> "notImplemented"
     }

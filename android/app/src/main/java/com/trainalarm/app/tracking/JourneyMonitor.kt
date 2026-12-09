@@ -23,10 +23,12 @@ class JourneyMonitor(private val plan: TrackerPlan) {
 
     /**
      * Builds the first step from the selection-time snapshot, so the timetable-based fallback
-     * alarm is scheduled before any poll has happened.
+     * alarm is scheduled before any poll has happened. [resumedFire] is the alarm time an earlier run
+     * already armed: seeding it means an unchanged ETA schedules nothing and a shifted one reschedules
+     * by the usual threshold.
      */
-    fun start(snapshot: Service, now: Instant): MonitorStep =
-        observeService(snapshot, now, MonitorState(startedAt = now))
+    fun start(snapshot: Service, now: Instant, resumedFire: Instant? = null): MonitorStep =
+        observeService(snapshot, now, MonitorState(startedAt = now, scheduledFire = resumedFire))
 
     fun step(state: MonitorState, observation: Observation): MonitorStep {
         if (state.finished) return MonitorStep(state, emptyList(), AlarmAction.None)
@@ -35,7 +37,7 @@ class JourneyMonitor(private val plan: TrackerPlan) {
         if (fix != null) {
             // Sampled every tick, up or down, so the window is not empty when an outage starts.
             current = current.copy(
-                fixes = (current.fixes + fix).filter { secondsBetween(it.timestamp, observation.now) <= config.maxFixAge }
+                fixes = (current.fixes + fix).filter { secondsBetween(it.timestamp, observation.now) <= config.monitorMaxFixAge }
             )
         }
         return when (val result = observation.result) {
@@ -210,7 +212,7 @@ class JourneyMonitor(private val plan: TrackerPlan) {
     private fun gpsEta(now: Instant, state: MonitorState): Instant? {
         val destination = plan.destinationCoordinate ?: return null
         val usable = state.fixes.filter {
-            secondsBetween(it.timestamp, now) <= config.maxFixAge && it.accuracy <= config.maxFixAccuracy
+            secondsBetween(it.timestamp, now) <= config.monitorMaxFixAge && it.accuracy <= config.maxFixAccuracy
         }
         if (usable.size < 2) return null
         val oldest = usable.minBy { it.timestamp }

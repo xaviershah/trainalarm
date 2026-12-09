@@ -68,6 +68,12 @@ python3 -m unittest discover -s tools/stations -p "test_*.py" -v
   synchronising on `FakeClock.waitForSleepCount` / `awaitSleepCount`. Android uses
   `runBlocking` and no `kotlinx-coroutines-test`; iOS uses an `AsyncStream` and a
   continuation-based fake clock. The iOS and Android test lists are the same, except the Android-only throwing-`cancel()` tests.
+- **Stage 5 fakes.** `FakeClock.sleepDurations` records every sleep, so cadence and backoff are asserted as exact waits; `FakeProvider`
+  can throw `rateLimited`. The active-journey store has an in-memory fake (and a throwing one) on both platforms; iOS `FakeLocationControl`
+  and the `LocationManaging` fake check the Core Location configuration (`CoreLocationSourceConfigTests`); Android's no-op `BackgroundHost` fake
+  records start/update/stop, and `ManifestTest` parses `AndroidManifest.xml` for the `location` service, `exported="false"` and the permissions.
+  The service itself, background execution and relaunch are not unit-testable: they are checked only by `docs/device-test-stage5.md`, which has not been run.
+- **Test counts at the Stage 5 task 7 commits (from the task reports):** iOS 443 tests, Android 455 debug / 440 release, 0 failures. Re-run to confirm; these drift.
 - **UI is checked by unit tests on the model plus screenshots.** `SessionModel` is tested with the same
   hand-written fakes as the tracker. `tools/screenshots/ios.sh` opens every demo scenario in both
   themes and saves the PNGs to `docs/ui-screenshots/ios/`; look at them against `docs/ui-mockup/`.

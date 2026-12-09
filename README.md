@@ -37,7 +37,7 @@ there are no Android screenshots yet. The token exchange, service identity and t
 parsing were checked against real RTT responses (read-only) and are fixture-tested, and the
 foreground field run on an iPhone against live RTT data (`docs/field-test.md`) passed on
 2026-12-07 except the GPS-pace estimate, which needs the user moving. No alarm delivery was
-checked by Stage 4, and the map is Stage 4b.
+checked by Stage 4, and the map is Stage 4b. Stage 5 (background tracking: resume after the app is killed, `Retry-After` and a slower poll cadence, an Always-location setting, an Android foreground service) is built and unit-tested on both platforms but device-pending and NOT DONE: nothing about it has run on a phone yet. The checklist is `docs/device-test-stage5.md`.
 See `docs/spec.md` §8 for the full stage list.
 
 ## Running the app
@@ -52,7 +52,7 @@ See `docs/spec.md` §8 for the full stage list.
   `rtt.accessToken=<token>` to `android/local.properties`. The value is the long-life **refresh**
   token (debug builds, your own devices only); the app exchanges it for a short-lived access token.
   Both files are gitignored. Debug builds also keep a redacted field log, shared from the developer
-  alarm harness in Settings; the manual phone test is in `docs/field-test.md`. Only debug
+  alarm harness in Settings; the manual phone tests are `docs/field-test.md` (foreground) and `docs/device-test-stage5.md` (background, not yet run). Only debug
   builds read the token (release builds never contain one), because RTT's terms forbid shipping a
   token inside a distributed app; a backend proxy is needed first (`docs/spec.md` §7).
 - **Faster demo:** add `-demo-speed 60` (iOS launch argument) or `--ei demoSpeed 60` (Android intent

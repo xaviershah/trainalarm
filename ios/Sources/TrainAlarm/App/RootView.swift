@@ -24,6 +24,7 @@ struct RootView: View {
                 await environment.applyScenario?()
                 if environment.opensSettings { showingSettings = true }
             }
+            .task { await environment.resumeJourneyIfReal() }
             .task {
                 // Real builds only: the demo alarm scheduler never rings.
                 guard !environment.isDemo else { return }

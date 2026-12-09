@@ -12,7 +12,8 @@ final class SessionModelSettingsTests: XCTestCase {
     private final class Permissions: PermissionsGateway {
         var requiredKinds: [PermissionKind] = [.alarm]
         var optionalKinds: [PermissionKind] = [.location]
-        var statuses: [PermissionKind: PermissionStatus] = [.alarm: .granted, .location: .notDetermined]
+        var settingsOnlyKinds: [PermissionKind] = [.backgroundLocation]
+        var statuses: [PermissionKind: PermissionStatus] = [.alarm: .granted, .location: .notDetermined, .backgroundLocation: .notDetermined]
         private(set) var requested: [PermissionKind] = []
         func status(_ kind: PermissionKind) -> PermissionStatus { statuses[kind] ?? .granted }
         func request(_ kind: PermissionKind) async -> PermissionStatus {
@@ -45,8 +46,8 @@ final class SessionModelSettingsTests: XCTestCase {
                    wat: directory.station(crs: "WAT")!, bsk: directory.station(crs: "BSK")!)
     }
 
-    func testSettingsListsRequiredPermissionsThenOptionalOnes() throws {
-        XCTAssertEqual(try makeRig().model.settingsPermissionKinds, [.alarm, .location])
+    func testSettingsListsRequiredThenOptionalThenSettingsOnlyPermissions() throws {
+        XCTAssertEqual(try makeRig().model.settingsPermissionKinds, [.alarm, .location, .backgroundLocation])
     }
 
     func testPermissionStatusReadsTheGateway() throws {
@@ -62,6 +63,13 @@ final class SessionModelSettingsTests: XCTestCase {
         XCTAssertEqual(rig.permissions.requested, [.location])
         XCTAssertEqual(rig.model.permissionStatus(.location), .granted)
         XCTAssertGreaterThan(rig.model.permissionRevision, before)
+    }
+
+    func testBackgroundLocationRowHasPlainWordsAndIsTickedWhenGranted() throws {
+        XCTAssertEqual(SettingsView.title(.backgroundLocation), "Keep tracking when the app is closed")
+        XCTAssertFalse(SettingsView.reason(.backgroundLocation).isEmpty)
+        let rig = try makeRig()
+        XCTAssertEqual(rig.model.permissionStatus(.backgroundLocation), .notDetermined)
     }
 
     func testRefreshingPermissionsBumpsTheRevision() throws {

@@ -60,7 +60,7 @@ fun TrackingScreen(model: SessionModel) {
             AlarmCard(model, d)
             if (progress != null) RouteStrip(progress, model.from?.name.orEmpty(), model.to?.name.orEmpty())
             TrackingCards.make(d, model.to?.name ?: "Your stop").forEach { StateCardView(it) }
-            Text("Keep the app open for live updates.", fontSize = 13.sp, color = c.muted)
+            Text(TrackingCards.footer(d.locationOff), fontSize = 13.sp, color = c.muted)
         }
         BigButton("I'm off", { scope.launch { model.imOff() } }, Modifier.padding(18.dp))
     }

@@ -128,6 +128,7 @@ struct SettingsView: View {
         case .notifications: return "Notifications"
         case .location: return "Location"
         case .fullScreenIntent: return "Full-screen alerts"
+        case .backgroundLocation: return "Keep tracking when the app is closed"
         }
     }
 
@@ -137,6 +138,7 @@ struct SettingsView: View {
         case .notifications: return "Needed to show the alarm."
         case .location: return "Sharpens the arrival time. Optional."
         case .fullScreenIntent: return "Lets the alarm take over the lock screen. Optional."
+        case .backgroundLocation: return "Lets live updates carry on when you leave the app. Choose Always for location. Optional."
         }
     }
 }

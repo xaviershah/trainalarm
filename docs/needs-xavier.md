@@ -2,6 +2,18 @@
 
 Human-only steps. Each item says what to do and what to send back.
 
+## Stage 5 (background tracking)
+
+Built and unit-tested on both platforms; nothing has run on a phone.
+
+- Run `docs/device-test-stage5.md` on the iPhone (checks I1 to I9; start with I1, I2, I3 and I4). Send back: PASS/FAIL per check, the pulled
+  `field-log.txt` (no token in it), screenshots (blue indicator, the Always prompt, the screen after relaunch), your lock/kill/unlock times.
+- When an Android phone exists, run the Android section (A0 to A7), including the Stage 3 alarm checklist, which had no written checklist until now.
+  Send back the same, plus the phone model and Android version.
+- Decisions that need a human: wording of the "Keep tracking when the app is closed" copy once results are in; whether to keep the best-effort
+  `ACCESS_BACKGROUND_LOCATION` Android row. Play treats that permission as restricted and will want a declaration and video: that, and AlarmKit
+  review, belong to Stage 7 (mentioned only).
+
 ## Already known
 
 - Delete remote branches `bugfix/location-off-notice` and `bugfix/field-test-docs`.

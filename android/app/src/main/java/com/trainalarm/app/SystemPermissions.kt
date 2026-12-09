@@ -39,6 +39,8 @@ class SystemPermissions(private val platform: PermissionPlatform, private val as
     override val requiredKinds = listOf(PermissionKind.ALARM, PermissionKind.NOTIFICATIONS)
     override val optionalKinds = listOf(PermissionKind.LOCATION, PermissionKind.FULL_SCREEN_INTENT)
 
+    override val settingsOnlyKinds = listOf(PermissionKind.BACKGROUND_LOCATION)
+
     override fun status(kind: PermissionKind): PermissionStatus = when {
         platform.isGranted(kind) -> PermissionStatus.GRANTED
         asked.wasAsked(kind) -> PermissionStatus.DENIED
@@ -48,6 +50,8 @@ class SystemPermissions(private val platform: PermissionPlatform, private val as
     override suspend fun request(kind: PermissionKind): PermissionStatus {
         if (platform.isGranted(kind)) return PermissionStatus.GRANTED
         if (asked.wasAsked(kind)) return PermissionStatus.DENIED
+        // Background location is only offered once foreground location is allowed (Android requires that order).
+        if (kind == PermissionKind.BACKGROUND_LOCATION && !platform.isGranted(PermissionKind.LOCATION)) return status(kind)
         asked.markAsked(kind)
         platform.prompt(kind)
         return if (platform.isGranted(kind)) PermissionStatus.GRANTED else PermissionStatus.DENIED
@@ -67,6 +71,8 @@ class AndroidPermissionPlatform(private val context: Context, private val prompt
         PermissionKind.FULL_SCREEN_INTENT -> AlarmPermissions.canUseFullScreenIntent(context)
         PermissionKind.LOCATION ->
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        PermissionKind.BACKGROUND_LOCATION ->
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
 
     override suspend fun prompt(kind: PermissionKind) {
@@ -75,6 +81,9 @@ class AndroidPermissionPlatform(private val context: Context, private val prompt
             PermissionKind.NOTIFICATIONS -> prompter.requestRuntimePermission(Manifest.permission.POST_NOTIFICATIONS)
             PermissionKind.LOCATION -> prompter.requestRuntimePermission(Manifest.permission.ACCESS_FINE_LOCATION)
             PermissionKind.FULL_SCREEN_INTENT -> AlarmPermissions.fullScreenIntentSettings(context)?.let { prompter.openAndAwaitReturn(it) }
+            // Best effort: on Android 11+ the system opens the app's location settings page instead of a dialog,
+            // so the user is sent there and the result is read once they return. Not device-verified.
+            PermissionKind.BACKGROUND_LOCATION -> prompter.requestRuntimePermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         }
     }
 }

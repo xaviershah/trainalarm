@@ -17,6 +17,11 @@ actor JourneyTracker {
     private var state = MonitorState()
     private var loop: Task<Void, Never>?
     private var stopped = false
+    /// Consecutive rate-limited polls (429); the driver owns this, the monitor only sees the failure kind.
+    private var consecutiveRateLimits = 0
+    private var retryAfter: TimeInterval?
+    /// The alarm time an earlier run already armed (a resumed journey); nil for a fresh one.
+    private let resumedFire: Date?
 
     init(
         plan: TrackerPlan,
@@ -24,8 +29,10 @@ actor JourneyTracker {
         provider: TrainDataProvider,
         locationSource: LocationSource,
         scheduler: AlarmScheduler,
-        clock: TrackerClock
+        clock: TrackerClock,
+        resumedFire: Date? = nil
     ) {
+        self.resumedFire = resumedFire
         let (stream, continuation) = AsyncStream.makeStream(of: TrackerEvent.self)
         self.events = stream
         self.continuation = continuation
@@ -37,8 +44,8 @@ actor JourneyTracker {
         self.clock = clock
     }
 
-    /// Schedules the timetable-based alarm from the snapshot, then polls every `pollInterval`
-    /// until arrival or `stop()`. Does nothing after `stop()`.
+    /// Schedules the timetable-based alarm from the snapshot, then polls on the `PollCadence` wait
+    /// (slower when the alarm is far off, backed off after a 429) until arrival or `stop()`. Does nothing after `stop()`.
     func start() {
         guard loop == nil, !stopped else { return }
         loop = Task { await self.run() }
@@ -56,10 +63,10 @@ actor JourneyTracker {
     }
 
     private func run() async {
-        await apply(monitor.start(snapshot: snapshot, now: clock.now()))
+        await apply(monitor.start(snapshot: snapshot, now: clock.now(), resumedFire: resumedFire))
         while !state.finished && !Task.isCancelled {
             do {
-                try await clock.sleep(for: monitor.plan.config.pollInterval)
+                try await clock.sleep(for: nextWait())
             } catch {
                 break  // cancelled while sleeping: not an outage
             }
@@ -68,26 +75,55 @@ actor JourneyTracker {
         continuation.finish()
     }
 
+    /// The cadence for this tick, or the rate-limit backoff after a 429. Never earlier than either.
+    private func nextWait() -> TimeInterval {
+        let cadence = PollCadence.interval(
+            base: monitor.plan.config.pollInterval, fireAt: state.scheduledFire, now: clock.now())
+        guard consecutiveRateLimits > 0 else { return cadence }
+        return PollCadence.rateLimitedWait(
+            interval: cadence, consecutive: consecutiveRateLimits, retryAfter: retryAfter)
+    }
+
     private func tick() async {
         let fix = locationSource.latestFix()
         let result: PollResult
         do {
             result = .service(try await provider.serviceDetails(serviceId: snapshot.id, date: clock.now()))
+            consecutiveRateLimits = 0
+            retryAfter = nil
         } catch is CancellationError {
             return  // stop() was called, or the request was cancelled: not an outage
         } catch let error as ProviderError {
+            noteRateLimit(error)
             result = .failure(Self.failureKind(of: error))
         } catch {
+            consecutiveRateLimits = 0
+            retryAfter = nil
             result = .failure(.other)
         }
         guard !Task.isCancelled else { return }
         await apply(monitor.step(state, TickObservation(result: result, now: clock.now(), fix: fix)))
     }
 
+    private func noteRateLimit(_ error: ProviderError) {
+        switch error {
+        case .rateLimited(let after):
+            consecutiveRateLimits += 1
+            retryAfter = after
+        case .http(429):
+            consecutiveRateLimits += 1
+            retryAfter = nil
+        default:
+            consecutiveRateLimits = 0
+            retryAfter = nil
+        }
+    }
+
     private static func failureKind(of error: ProviderError) -> FailureKind {
         switch error {
         case .network: return .network
         case .http(let code): return .http(code)
+        case .rateLimited: return .http(429)
         case .malformed: return .malformed
         case .notImplemented: return .other
         }

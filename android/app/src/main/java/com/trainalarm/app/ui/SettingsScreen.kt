@@ -129,6 +129,28 @@ fun SettingsScreen(model: SessionModel, settings: SettingsStore, onClose: () -> 
                 }
             }
         }
+        model.batteryUnrestricted?.let { unrestricted ->
+            Section("Battery") {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clearAndSetSemantics {
+                        contentDescription = "Battery. $BATTERY_REASON ${if (unrestricted) "Unrestricted" else "Restricted"}."
+                    }) {
+                        Text("Battery", fontSize = 15.sp, color = c.head)
+                        Text(BATTERY_REASON, fontSize = 13.sp, color = c.muted)
+                    }
+                    if (unrestricted) {
+                        Pill("Unrestricted", modifier = Modifier.clearAndSetSemantics { })
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Pill("Restricted", PillStyle.BAD, Modifier.clearAndSetSemantics { })
+                            Text("Fix", fontSize = 15.sp, color = c.tealText, modifier = Modifier
+                                    .semantics { contentDescription = "Fix battery restriction" }
+                                    .clickable(role = Role.Button) { model.openBatterySettings() }.padding(12.dp))
+                        }
+                    }
+                }
+            }
+        }
         Section("Test alarm") {
             BigButton("Test alarm in 10 seconds", { scope.launch { model.scheduleTestAlarm() } }, style = ButtonStyle.GHOST, enabled = model.canTestAlarm)
             when (val state = model.testAlarm) {
@@ -160,6 +182,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     }
 }
 
+internal const val BATTERY_REASON = "Some phones stop background apps to save power. Unrestricted lets live updates keep going. Optional."
+
 internal fun permissionPillText(status: PermissionStatus) = if (status == PermissionStatus.DENIED) "Off" else "Not asked"
 
 internal fun permissionStatusWords(status: PermissionStatus) = when (status) {
@@ -168,11 +192,12 @@ internal fun permissionStatusWords(status: PermissionStatus) = when (status) {
     PermissionStatus.NOT_DETERMINED -> "Not asked yet"
 }
 
-private fun permissionTitle(kind: PermissionKind) = when (kind) {
+internal fun permissionTitle(kind: PermissionKind) = when (kind) {
     PermissionKind.ALARM -> "Alarms"
     PermissionKind.NOTIFICATIONS -> "Notifications"
     PermissionKind.LOCATION -> "Location"
     PermissionKind.FULL_SCREEN_INTENT -> "Full-screen alerts"
+    PermissionKind.BACKGROUND_LOCATION -> "Keep tracking when the app is closed"
 }
 
 private fun permissionReason(kind: PermissionKind) = when (kind) {
@@ -180,6 +205,7 @@ private fun permissionReason(kind: PermissionKind) = when (kind) {
     PermissionKind.NOTIFICATIONS -> "Needed to show the alarm."
     PermissionKind.LOCATION -> "Sharpens the arrival time. Optional."
     PermissionKind.FULL_SCREEN_INTENT -> "Lets the alarm take over the lock screen. Optional."
+    PermissionKind.BACKGROUND_LOCATION -> "Lets live updates carry on when you leave the app. Choose Allow all the time for location. Optional."
 }
 
 /** The system page where this permission can be switched on, else the app's details page. */

@@ -20,4 +20,10 @@ final class TrackerConfigTests: XCTestCase {
         config.pollInterval = 30
         XCTAssertEqual(config.maxFixAge, 90)
     }
+
+    func testMonitorMaxFixAgeCoversThreeSlowestPollsAndMaxFixAgeIsUnchanged() {
+        let config = TrackerConfig(leadTime: 600)
+        XCTAssertEqual(config.monitorMaxFixAge, 540)
+        XCTAssertEqual(config.maxFixAge, 135)
+    }
 }

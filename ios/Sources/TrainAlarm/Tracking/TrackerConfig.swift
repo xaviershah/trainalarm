@@ -19,4 +19,8 @@ struct TrackerConfig: Equatable {
 
     /// Fixes older than this are ignored.
     var maxFixAge: TimeInterval { Double(maxFixAgePolls) * pollInterval }
+
+    /// The monitor's fix window: 3 x the slowest (180 s) cadence, so two fixes one slow tick apart
+    /// both survive. Only `JourneyMonitor` reads it; `maxFixAge` stays tied to the base interval.
+    var monitorMaxFixAge: TimeInterval = 540
 }

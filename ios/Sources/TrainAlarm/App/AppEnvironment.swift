@@ -12,6 +12,12 @@ struct AppEnvironment {
     let opensSettings: Bool
     let applyScenario: (() async -> Void)?
 
+    /// Called from the root view at launch. The demo never resumes: it has no real alarm to pick up.
+    func resumeJourneyIfReal() async {
+        guard !isDemo else { return }
+        await model.resumeIfNeeded()
+    }
+
     static func make(arguments: [String] = ProcessInfo.processInfo.arguments) -> AppEnvironment {
         let settings = SettingsStore()
         let directory: StationDirectory
@@ -70,7 +76,8 @@ struct AppEnvironment {
             provider: DirectoryBackedProvider(base: base, directory: directory),
             scheduler: alarms, directory: directory, location: locationSource,
             clock: clock, permissions: SystemPermissions(), settings: settings, locationControl: location,
-            onTrackerEvent: fieldLog.map { sink in { event in sink.log(FieldLogFormat.event(event)) } })
+            onTrackerEvent: fieldLog.map { sink in { event in sink.log(FieldLogFormat.event(event)) } },
+            activeJourneys: UserDefaultsActiveJourneyStore())
         return AppEnvironment(model: model, settings: settings, liveDataSetUp: token != nil, isDemo: false,
                               opensSettings: false, applyScenario: nil)
     }

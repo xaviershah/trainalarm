@@ -2,5 +2,7 @@
     <string name="app_name">TrainAlarm</string>
     <string name="alarm_channel_name">Alarm</string>
     <string name="alarm_title">Nearly there</string>
+    <string name="tracking_channel_name">Journey tracking</string>
+    <string name="tracking_im_off">I\'m off</string>
     <string name="alarm_stop">I\'m off</string>
 </resources>

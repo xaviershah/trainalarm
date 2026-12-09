@@ -38,8 +38,8 @@ final class MonitorHarness {
     }
 
     @discardableResult
-    func start(_ snapshot: Service) -> [TrackerEvent] {
-        apply(monitor.start(snapshot: snapshot, now: now))
+    func start(_ snapshot: Service, resumedFire: Date? = nil) -> [TrackerEvent] {
+        apply(monitor.start(snapshot: snapshot, now: now, resumedFire: resumedFire))
     }
 
     @discardableResult

@@ -1,6 +1,6 @@
 package com.trainalarm.app
 
-enum class PermissionKind { ALARM, NOTIFICATIONS, LOCATION, FULL_SCREEN_INTENT }
+enum class PermissionKind { ALARM, NOTIFICATIONS, LOCATION, FULL_SCREEN_INTENT, BACKGROUND_LOCATION }
 enum class PermissionStatus { GRANTED, DENIED, NOT_DETERMINED }
 
 /** What the app asks the OS for. The real implementation is `SystemPermissions`; tests use a fake. */
@@ -10,6 +10,9 @@ interface PermissionsGateway {
 
     /** Refusing any of these only shows a warning. */
     val optionalKinds: List<PermissionKind>
+
+    /** Never requested by Start; only a Settings row asks for these (background location). */
+    val settingsOnlyKinds: List<PermissionKind>
 
     fun status(kind: PermissionKind): PermissionStatus
 

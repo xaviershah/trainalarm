@@ -85,4 +85,14 @@ final class TrackingCardsTests: XCTestCase {
         let card = TrackingCards.make(display: d, destination: "Edinburgh")[1]   // [0] is the Location is off card
         XCTAssertEqual(card.detail, "Using the timetable only. Last good update 09:00.")
     }
+
+    func testFooterWithLocationAllowedDoesNotOverclaim() {
+        XCTAssertEqual(TrackingCards.footer(locationOff: false),
+                       "Your alarm is set either way. Live updates should continue if you leave the app.")
+    }
+
+    func testFooterWithLocationOffSaysUpdatesPause() {
+        XCTAssertEqual(TrackingCards.footer(locationOff: true),
+                       "Location is off, so live updates pause when you leave the app. Your alarm is still set.")
+    }
 }

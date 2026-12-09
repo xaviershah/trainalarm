@@ -2,7 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      Stage 3 uses SCHEDULE_EXACT_ALARM, POST_NOTIFICATIONS, USE_FULL_SCREEN_INTENT and FOREGROUND_SERVICE_MEDIA_PLAYBACK; location is used while the app is open (Stage 4); background location is for Stage 5.
+      Alarms use SCHEDULE_EXACT_ALARM, POST_NOTIFICATIONS, USE_FULL_SCREEN_INTENT and FOREGROUND_SERVICE_MEDIA_PLAYBACK.
+      Journey tracking runs a location foreground service (FOREGROUND_SERVICE, FOREGROUND_SERVICE_LOCATION) and an
+      optional ACCESS_BACKGROUND_LOCATION. Whether the system restarts the service after a kill is best-effort and unconfirmed on a device.
     -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -33,6 +35,11 @@
         </activity>
 
         <receiver android:name=".alarm.AlarmReceiver" android:exported="false" />
+        <service
+            android:name=".tracking.TrackingService"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            android:stopWithTask="false" />
         <service
             android:name=".alarm.AlarmService"
             android:exported="false"
