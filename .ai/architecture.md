@@ -13,6 +13,7 @@ TrainAlarm/
 │   └── app/src/{main,test}/java/com/trainalarm/app/{model,provider,tracking,alarm}/
 ├── data/                stations.json (UK station dataset, NaPTAN) + STATIONS-SOURCE.md
 ├── tools/stations/      Python generator + sync scripts for stations.json (build-time only)
+├── tools/proxy/         Python stdlib RTT token proxy (reference, not deployed)
 ├── docs/spec.md         Product + technical spec, stage plan (§8)
 ├── downloads/RTT.GH.API-spec   Real RTT API schema — read before touching the parser
 └── .github/workflows/   ios.yml, android.yml (CI)
@@ -25,7 +26,7 @@ One folder/package per architectural layer, identical on both platforms:
 | Layer | iOS | Android | Stage |
 |---|---|---|---|
 | Data model (`Station`, `Stop`, `Service`, `Journey`) | `Models/` | `model/` | 1 (done) |
-| Rail data (`TrainDataProvider` + `RttProvider`, which gets its bearer token from an `AccessTokenSource`) | `Providers/` | `provider/` | 1 (done) |
+| Rail data (`TrainDataProvider` + `RttProvider`, which gets its bearer token from an `AccessTokenSource`, or runs with no auth against an injected base URL in proxy mode) | `Providers/` | `provider/` | 1 (done) |
 | Station directory (`StationDirectory`: CRS lookup, name search) | `Providers/` | `provider/` | done |
 | Tracking, ETA, live-change logic | `Tracking/` | `tracking/` | 2 (done) |
 | Alarm delivery (`AlarmKitScheduler` / `ExactAlarmScheduler` behind `AlarmScheduler`; Android device test pending) | `Alarm/` | `alarm/` | 3 |
@@ -51,6 +52,13 @@ Route timeline types (unit-tested, iOS seen in the simulator, Android never seen
 | `RouteTimelineText` (pure: header, row labels, "Times as of") | `App/RouteTimelineText.swift` | `RouteTimelineText.kt` |
 | `StopsReportingProvider` (wrapper that hands the latest stops to `SessionModel`, no extra calls) | `App/StopsReportingProvider.swift` | `StopsReportingProvider.kt` |
 
+RTT endpoint choice (pure, unit-tested; the composition root is the only place config becomes a provider), same layer on both platforms:
+
+| Type | iOS | Android |
+|---|---|---|
+| `RttEndpoint` (`direct(token)` / `proxy(baseURL)` / `unavailable`; `resolve` table, `validatedBaseURL`, debug override, `liveDataSetUp`, demo gate) | `App/RttEndpoint.swift` | `RttEndpoint.kt` (package root, beside `RttToken.kt`) |
+| `RttProvider` base URL and no-auth mode (proxy: no `Authorization`, no token exchange, no 401 retry) | `Providers/RttProvider.swift` (`init(proxyBaseUrl:...)`) | `provider/RttProvider.kt` (`RttProvider.proxy`) |
+
 A new feature is built on **both** platforms, in the matching layer.
 
 ## Key decisions
@@ -61,7 +69,8 @@ A new feature is built on **both** platforms, in the matching layer.
 - **Provider boundary.** Tracking, ETA and alarm code depend only on the
   `TrainDataProvider` protocol/interface and model types — never on
   `RttProvider` or raw API JSON.
-- **UK data source v1:** Realtime Trains bearer-token API. Darwin/NRDP is the
+- **UK data source v1:** Realtime Trains bearer-token API. Release builds reach it only through the RTT proxy (base URL from build
+  config, no token in the app); debug builds may use a token directly or a proxy URL. Darwin/NRDP is the
   later migration target (TBD — registration unverified).
 - **Alarms:** iOS via AlarmKit (iOS 26+); Android via foreground service +
   exact-alarm permission. Highest-risk area; needs real-device testing.

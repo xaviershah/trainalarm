@@ -1,0 +1,7 @@
+// Release build settings. Release never reads RTT_ACCESS_TOKEN (the token is Debug-only: Secrets.xcconfig is
+// included from Base.xcconfig only), so a shipped app can only reach RTT through the proxy.
+// RTT_PROXY_BASE_URL is empty by default (the app then says live data is not set up); set it in the
+// gitignored Proxy.xcconfig (see Proxy.xcconfig.example).
+RTT_PROXY_BASE_URL =
+// #include? means a missing file is not an error, so CI and fresh checkouts still build.
+#include? "Proxy.xcconfig"

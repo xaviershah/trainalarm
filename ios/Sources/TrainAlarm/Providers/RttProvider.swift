@@ -16,16 +16,30 @@ struct RttResponseInfo: Equatable {
 /// from https://api-portal.rtt.io). Per RTT's docs a token must not ship inside a distributable
 /// client app; fine for the developer's own devices.
 final class RttProvider: TrainDataProvider {
-    private let tokens: AccessTokenSource
-    private let baseUrl = URL(string: "https://data.rtt.io")!
+    /// nil = no-auth mode (a proxy holds the RTT token): no Authorization header, no exchange, no 401 retry.
+    private let tokens: AccessTokenSource?
+    private let baseUrl: URL
     private let session: URLSession
 
     private let onResponse: ((RttResponseInfo) -> Void)?
     private let onNote: ((String) -> Void)?
 
+    static let defaultBaseUrl = URL(string: "https://data.rtt.io")!
+
     init(tokens: AccessTokenSource, session: URLSession = .shared, onResponse: ((RttResponseInfo) -> Void)? = nil,
-         onNote: ((String) -> Void)? = nil) {
+         onNote: ((String) -> Void)? = nil, baseUrl: URL = RttProvider.defaultBaseUrl) {
         self.tokens = tokens
+        self.baseUrl = Self.normalised(baseUrl)
+        self.session = session
+        self.onResponse = onResponse
+        self.onNote = onNote
+    }
+
+    /// No-auth mode for a proxy: requests go to `proxyBaseUrl` with no Authorization header.
+    init(proxyBaseUrl: URL, session: URLSession = .shared, onResponse: ((RttResponseInfo) -> Void)? = nil,
+         onNote: ((String) -> Void)? = nil) {
+        self.tokens = nil
+        self.baseUrl = Self.normalised(proxyBaseUrl)
         self.session = session
         self.onResponse = onResponse
         self.onNote = onNote
@@ -33,8 +47,18 @@ final class RttProvider: TrainDataProvider {
 
     /// A fixed bearer token that is never refreshed.
     convenience init(accessToken: String, session: URLSession = .shared, onResponse: ((RttResponseInfo) -> Void)? = nil,
-                     onNote: ((String) -> Void)? = nil) {
-        self.init(tokens: StaticAccessToken(value: accessToken), session: session, onResponse: onResponse, onNote: onNote)
+                     onNote: ((String) -> Void)? = nil, baseUrl: URL = RttProvider.defaultBaseUrl) {
+        self.init(tokens: StaticAccessToken(value: accessToken), session: session, onResponse: onResponse, onNote: onNote,
+                  baseUrl: baseUrl)
+    }
+
+    /// Drops any query, fragment and trailing slash so appended paths never produce `//` or inherit a query.
+    private static func normalised(_ url: URL) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        components.query = nil
+        components.fragment = nil
+        while components.path.hasSuffix("/") { components.path.removeLast() }
+        return components.url ?? url
     }
 
     func searchStations(query: String) async throws -> [Station] {
@@ -87,6 +111,10 @@ final class RttProvider: TrainDataProvider {
     }
 
     private func getJSON(path: String, query: [String: String]) async throws -> [String: Any]? {
+        guard let tokens else {
+            let (data, http) = try await send(path: path, query: query, token: nil)
+            return try decode(data: data, http: http)
+        }
         var token = try await tokens.token()
         var (data, http) = try await send(path: path, query: query, token: token)
         if http.statusCode == 401, await tokens.invalidate(token) {
@@ -97,11 +125,11 @@ final class RttProvider: TrainDataProvider {
     }
 
     /// One HTTP round trip. Maps transport failures to `ProviderError`; cancellation stays `CancellationError`.
-    private func send(path: String, query: [String: String], token: String) async throws -> (Data, HTTPURLResponse) {
+    private func send(path: String, query: [String: String], token: String?) async throws -> (Data, HTTPURLResponse) {
         var components = URLComponents(url: baseUrl.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         var request = URLRequest(url: components.url!)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let result: (Data, URLResponse)
         do { result = try await session.data(for: request) }

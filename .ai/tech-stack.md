@@ -34,14 +34,20 @@
 
 ## Tooling
 
-- Python 3, standard library only, for `tools/stations/` (build-time only, not bundled in the apps).
+- Python 3, standard library only, for `tools/stations/` (build-time only, not bundled in the apps) and `tools/proxy/` (the RTT token proxy,
+  run on a server, not bundled in the apps; CI: `.github/workflows/proxy.yml`).
 
 ## External services
 
+- **RTT token proxy** (`tools/proxy`, reference implementation, not deployed): holds the refresh token, forwards only `GET /gb-nr/location` and `/gb-nr/service`.
 - **Realtime Trains API** (bearer token). Schema: `downloads/RTT.GH.API-spec`.
   The legacy `api.rtt.io` shuts down 30 Sep 2026; don't use it.
 - **RTT token handling.** The token is build-time config for the developer's own devices only, and only debug builds read it. RTT's
-  terms forbid shipping it inside a distributed app, so a backend proxy is needed before any beta.
+  terms forbid shipping it inside a distributed app, so a backend proxy is needed before any beta. A reference proxy exists
+  (`tools/proxy`, not deployed). Release builds read only the proxy base URL (iOS `RTT_PROXY_BASE_URL` in the gitignored
+  `Proxy.xcconfig`, Info.plist key `RTTProxyBaseURL`; Android Gradle property `rtt.proxyBaseUrl`) and never a token. Debug builds can also
+  take a proxy URL from the same setting or override it (iOS `-trainalarm-proxy-url`, Android intent extra `trainalarm_proxy_url`); `http` is
+  accepted only for loopback hosts in debug. See `docs/release-prep.md`.
   Demo mode (debug builds) needs no token. Demo code is not in release builds.
 - **RTT token exchange.** The configured token is a refresh token. `GET /api/get_access_token` returns an access token valid
   for about 20 minutes; the provider asks an `AccessTokenSource` for it and, on a 401, invalidates it and retries once.
@@ -76,6 +82,6 @@ redacted, and it records no token, query string or position. Release builds neve
 
 ## TBD
 
-- A backend proxy that holds the RTT token, before any beta.
+- Deploying the RTT proxy (hosting, TLS, per-user quota or attestation), before any beta.
 - Swift 6 language mode.
 - Monetisation / analytics SDKs (none planned).

@@ -12,6 +12,13 @@ val localProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Java string literal escaping for values that come from properties.
+fun javaStringLiteral(raw: String): String =
+    "\"" + raw.trim().replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "").replace("\r", "") + "\""
+
+// The proxy base URL (public, no secret): Gradle property for both build types; debug may also use local.properties.
+val gradleProxyBaseUrl: String = providers.gradleProperty("rtt.proxyBaseUrl").orNull ?: ""
+
 android {
     namespace = "com.trainalarm.app"
     compileSdk = 35
@@ -26,10 +33,14 @@ android {
 
     buildTypes {
         debug {
+            buildConfigField("String", "RTT_PROXY_BASE_URL",
+                javaStringLiteral(gradleProxyBaseUrl.ifBlank { localProperties.getProperty("rtt.proxyBaseUrl", "") }))
             // Only debug builds carry a token: RTT's terms forbid shipping one in a distributed app.
             buildConfigField("String", "RTT_ACCESS_TOKEN", "\"${localProperties.getProperty("rtt.accessToken", "").trim()}\"")
         }
         release {
+            // Release reads only the Gradle property, never local.properties.
+            buildConfigField("String", "RTT_PROXY_BASE_URL", javaStringLiteral(gradleProxyBaseUrl))
             buildConfigField("String", "RTT_ACCESS_TOKEN", "\"\"")   // release builds never contain a token
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

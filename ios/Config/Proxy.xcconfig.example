@@ -1,0 +1,6 @@
+// Optional, gitignored. Copy to Proxy.xcconfig and set the RTT proxy base URL (no real URL is committed).
+// Used by Release builds, and by Debug builds that have no RTT token.
+//
+// TRAP: in an xcconfig, "//" starts a comment, so "https://host" is silently cut to "https:".
+// Write the URL with an empty "$()" between the slashes:
+RTT_PROXY_BASE_URL = https:/$()/your-proxy.example.com
