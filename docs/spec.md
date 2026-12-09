@@ -211,7 +211,7 @@ Poll interval: 60s base while a journey is active; 90s when the alarm is 20 to 6
    - a live capture of a board and a service on a British Summer Time date (the 2026-12-07 captures are GMT, so the offset-less local-time rule is not yet proven against BST);
    - `Retry-After` and the slower cadence are built and unit-tested in Stage 5 (60 s base, 90/180 s when far, 429 backoff); how a real 429 behaves on a device is unproven, so the gate stays open until a log shows one handled or a beta run stays under 100 requests an hour;
    - a backend proxy, so no RTT token ships in the app;
-   - the commercial agreement with Realtime Trains, and credit to them in the app;
+   - the commercial agreement with Realtime Trains (still open); the credit in the app now exists (Settings > About: "Train times: Realtime Trains" and "Realtime Trains terms", both tappable links), and the agreement may still ask for other wording;
    - a check of the fixture terms (the live-derived fixtures are checked into the repo).
 7. Store submission (AlarmKit review on iOS; exact-alarm category
    qualification on Android).

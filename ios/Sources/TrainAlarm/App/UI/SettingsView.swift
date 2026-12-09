@@ -41,7 +41,12 @@ struct SettingsView: View {
                 }
                 section("About") {
                     Text("Station data: NaPTAN, Open Government Licence v3.0.").font(.footnote).foregroundStyle(c.text)
-                    Text("Train times: Realtime Trains, realtimetrains.co.uk.").font(.footnote).foregroundStyle(c.text)
+                    Link(Credits.siteText, destination: Credits.siteURL)
+                        .font(.footnote).underline().foregroundStyle(c.text)
+                        .accessibilityLabel(Credits.siteAccessibilityLabel)
+                    Link(Credits.termsText, destination: Credits.termsURL)
+                        .font(.footnote).underline().foregroundStyle(c.text)
+                        .accessibilityLabel(Credits.termsAccessibilityLabel)
                     Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
                         .font(.footnote).foregroundStyle(c.muted)
                 }
