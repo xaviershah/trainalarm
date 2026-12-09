@@ -72,6 +72,13 @@ class SessionModel(
         private set
     var display: TrackingDisplay by mutableStateOf(TrackingDisplay())
         private set
+    /** The tracked train's stops, kept live by the tracker's own polls (no extra requests). Both screens read this. */
+    var liveStops: List<Stop> by mutableStateOf(emptyList())
+        private set
+
+    /** True while the latest refresh could not be drawn as a route (the destination dropped out): [liveStops] keeps the last good list. */
+    var routeChanged: Boolean by mutableStateOf(false)
+        private set
     var isFindingNearest: Boolean by mutableStateOf(false)
         private set
     var nearestFailure: NearestFailure? by mutableStateOf(null)
@@ -92,6 +99,11 @@ class SessionModel(
     var isResuming: Boolean by mutableStateOf(false)
         private set
     private var tracker: JourneyTracker? = null
+
+    /** Bumped by `beginTracking`, `imOff`, `returnHome` and arrival; a refresh carrying an older token is dropped. */
+    var trackerGeneration = 0
+        private set
+    private var trackedServiceId: String? = null
     private var eventJob: Job? = null
 
     // Picking
@@ -256,8 +268,15 @@ class SessionModel(
             destinationCoordinate = if (t.hasCoordinate) Coordinate(t.latitude, t.longitude) else null,
             config = config
         )
+        trackerGeneration += 1
+        val token = trackerGeneration
+        trackedServiceId = service.id
+        liveStops = service.journey.stops
+        routeChanged = false
+        // The wrapper runs inside the tracker's coroutine, which is on the model's scope (Main in the app).
+        val stopsProvider = StopsReportingProvider(provider, service.id) { serviceRefreshed(it, token) }
         val newTracker = JourneyTracker(
-            plan, service, provider, location, ReportingScheduler(scheduler) { alarmScheduled(it) }, clock, onAlarmError, resumedFire
+            plan, service, stopsProvider, location, ReportingScheduler(scheduler) { alarmScheduled(it) }, clock, onAlarmError, resumedFire
         )
         tracker = newTracker
         val destination = destinationStop(service, f.id, t.id)
@@ -349,6 +368,7 @@ class SessionModel(
     /** Stops the tracker, cancels the alarm and ends the session. */
     suspend fun imOff() {
         endEventCollection()
+        trackerGeneration += 1   // a poll still in flight must not touch the stops after this
         activeJourneys.clear()   // first, so nothing below (not even a throwing stop) can leave a record behind
         resumeGeneration += 1    // an in-flight resume must not start a tracker after this
         val current = tracker
@@ -374,6 +394,7 @@ class SessionModel(
 
     /** Every route to `Ended` goes through here, so the saved journey can never outlive the session. */
     private fun end(reason: EndReason) {
+        trackerGeneration += 1
         activeJourneys.clear()
         stopBackground()
         phase = SessionPhase.Ended(reason)
@@ -392,6 +413,10 @@ class SessionModel(
         blockedPermission = null
         permissionWarnings = emptyList()
         display = TrackingDisplay()
+        trackerGeneration += 1
+        trackedServiceId = null
+        liveStops = emptyList()
+        routeChanged = false
         phase = SessionPhase.Selecting
     }
 
@@ -513,6 +538,24 @@ class SessionModel(
         if (c != null && f != null && t != null && lead != null) {
             activeJourneys.save(ActiveJourneyRecord(c.service.id, f.id, t.id, lead, fireAt, display.eta))
         }
+    }
+
+    /**
+     * A poll for the tracked train succeeded. Ignored for a stale token, another service, or a session that is not running.
+     * Unchanged stops are not assigned (no republish); stops that would not draw as a route keep the last good list.
+     */
+    fun serviceRefreshed(service: Service, token: Int) {
+        if (token != trackerGeneration || service.id != trackedServiceId) return
+        if (phase != SessionPhase.Tracking && phase != SessionPhase.Ringing) return
+        val f = from ?: return
+        val t = to ?: return
+        val stops = service.journey.stops
+        if (RouteTimeline.make(stops, f.id, t.id, clock.now()) == null) {
+            if (!routeChanged) routeChanged = true
+            return
+        }
+        if (routeChanged) routeChanged = false
+        if (stops != liveStops) liveStops = stops
     }
 
     /** Passes every call through and reports each success to the model. */

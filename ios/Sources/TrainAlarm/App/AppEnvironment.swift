@@ -35,7 +35,7 @@ struct AppEnvironment {
             let demoClock = DemoClock(speed: Scenario.speed(from: arguments))
             let ring = RingBox()
             let model = SessionModel(
-                provider: DirectoryBackedProvider(base: DemoProvider(clock: demoClock, underway: scenario?.trainIsUnderway ?? false), directory: directory),
+                provider: DirectoryBackedProvider(base: DemoProvider(clock: demoClock, underway: scenario?.trainIsUnderway ?? false, atStop: scenario?.trainIsAtStop ?? false, long: scenario?.usesLongRoute ?? false), directory: directory),
                 scheduler: DemoAlarmScheduler(clock: demoClock) { ring.handler?() }, directory: directory, location: location,
                 clock: demoClock, permissions: DemoPermissions(), settings: settings, locationControl: location)
             ring.handler = { [weak model] in model?.alarmRang() }

@@ -44,7 +44,7 @@ class ScenarioTest {
         val clock = FakeClock(start)
         val settings = SettingsStore(MemoryKeyValues()).also { lastSettings = it }
         val model = SessionModel(
-            DemoProvider(clock), NoopAlarmScheduler(), directory, FakeLocationSource(), clock,
+            DemoProvider(clock, scenario.trainIsUnderway, scenario.trainIsAtStop, scenario.usesLongRoute), NoopAlarmScheduler(), directory, FakeLocationSource(), clock,
             DemoPermissions(), settings, scope
         )
         scenario.apply(model, settings, directory, clock.now())
@@ -66,7 +66,7 @@ class ScenarioTest {
 
     @Test fun everyScenarioNameRoundTrips() {
         for (s in Scenario.values()) assertEquals(s, Scenario.from(s.argument))
-        assertEquals(12, Scenario.values().size)
+        assertEquals(14, Scenario.values().size)
     }
 
     @Test fun demoBoardHasThreeTrainsOneCancelledAndOnlyFromKingsCross() = runBlocking<Unit> {
@@ -167,12 +167,63 @@ class ScenarioTest {
         assertEquals(first.journey.stops.map { it.scheduledDeparture }, second.journey.stops.map { it.scheduledDeparture })
     }
 
-    @Test fun anUnderwayDemoTrainShowsTheRouteStripPartWayAlong() = runBlocking<Unit> {
+    @Test fun anUnderwayDemoTrainShowsTheRouteTimelinePartWayAlong() = runBlocking<Unit> {
         val clock = FakeClock(Instant.parse("2026-11-12T08:00:00Z"))
         val details = DemoProvider(clock, underway = true).serviceDetails("demo-1", LocalDate.of(2026, 11, 12))
-        val progress = com.trainalarm.app.RouteProgress.make(details.journey.stops, "KGX", "EDB", null, clock.now())!!
-        assertTrue(progress.fraction > 0.3 && progress.fraction < 0.5)
+        val timeline = com.trainalarm.app.RouteTimeline.make(details.journey.stops, "KGX", "EDB", clock.now())!!
+        assertEquals(com.trainalarm.app.RouteTimeline.RowState.PASSED, timeline.rows.first().state)
+        assertEquals(com.trainalarm.app.RouteTimeline.RowState.UPCOMING, timeline.rows.last().state)
+        val next = timeline.rows.first {
+            it.state == com.trainalarm.app.RouteTimeline.RowState.NEXT || it.state == com.trainalarm.app.RouteTimeline.RowState.AT_STOP
+        }
+        assertTrue(next.index > 0)
+        assertTrue(timeline.rows.take(next.index).all { it.state == com.trainalarm.app.RouteTimeline.RowState.PASSED })
         assertTrue(Scenario.TRACKING.trainIsUnderway)
         assertFalse(Scenario.CONFIRM.trainIsUnderway)
+    }
+
+    @Test fun theLongVariantHasAtLeastNineStopsAndKeepsKingsCrossAndEdinburgh() = runBlocking<Unit> {
+        val clock = FakeClock(Instant.parse("2026-11-12T08:00:00Z"))
+        val ids = DemoProvider(clock, long = true).serviceDetails("demo-1", LocalDate.of(2026, 11, 12)).journey.stops.map { it.station.id }
+        assertTrue(ids.size >= 9)
+        assertEquals("KGX", ids.first())
+        assertEquals("EDB", ids.last())
+        assertTrue(Scenario.TRACKING_LONG.trainIsUnderway)
+        assertTrue(Scenario.TRACKING_LONG.usesLongRoute)
+        assertFalse(Scenario.TRACKING.usesLongRoute)
+        scenario(Scenario.TRACKING_LONG) { assertEquals(SessionPhase.Tracking, it.phase) }
+    }
+
+    @Test fun intermediateStopsDwellAndTheDefaultRouteIsStillFiveStops() = runBlocking<Unit> {
+        val clock = FakeClock(Instant.parse("2026-11-12T08:00:00Z"))
+        val stops = DemoProvider(clock).serviceDetails("demo-1", LocalDate.of(2026, 11, 12)).journey.stops
+        assertEquals(5, stops.size)
+        for (stop in stops.drop(1).dropLast(1)) {
+            val dwell = Duration.between(stop.scheduledArrival, stop.scheduledDeparture).seconds
+            assertTrue("dwell $dwell", dwell in 120..180)
+        }
+    }
+
+    @Test fun theAtStopScenarioSitsAtAnIntermediateStop() = runBlocking<Unit> {
+        val clock = FakeClock(Instant.parse("2026-11-12T08:00:00Z"))
+        val details = DemoProvider(clock, atStop = true).serviceDetails("demo-1", LocalDate.of(2026, 11, 12))
+        val timeline = com.trainalarm.app.RouteTimeline.make(details.journey.stops, "KGX", "EDB", clock.now())!!
+        val position = timeline.position as com.trainalarm.app.RouteTimeline.Position.AtStop
+        assertEquals(com.trainalarm.app.RouteTimeline.RowState.AT_STOP, position.row.state)
+        assertEquals("PBO", position.row.stop.station.id)
+        assertTrue(position.row.stop.hasArrived)
+        assertTrue(Scenario.TRACKING_AT_STOP.trainIsUnderway)
+        assertTrue(Scenario.TRACKING_AT_STOP.trainIsAtStop)
+        scenario(Scenario.TRACKING_AT_STOP) { assertEquals(SessionPhase.Tracking, it.phase) }
+    }
+
+    @Test fun theUnderwayScenarioMarksPassedStopsArrivedAndStillHasANextStop() = runBlocking<Unit> {
+        val clock = FakeClock(Instant.parse("2026-11-12T08:00:00Z"))
+        val stops = DemoProvider(clock, underway = true).serviceDetails("demo-1", LocalDate.of(2026, 11, 12)).journey.stops
+        assertFalse(stops[0].hasArrived)
+        assertTrue(stops[1].hasArrived)
+        assertFalse(stops[2].hasArrived)
+        val timeline = com.trainalarm.app.RouteTimeline.make(stops, "KGX", "EDB", clock.now())!!
+        assertEquals(com.trainalarm.app.RouteTimeline.RowState.NEXT, timeline.rows.first { it.state != com.trainalarm.app.RouteTimeline.RowState.PASSED }.state)
     }
 }

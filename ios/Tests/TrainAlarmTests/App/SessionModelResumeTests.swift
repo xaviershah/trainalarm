@@ -76,6 +76,18 @@ final class SessionModelResumeTests: XCTestCase {
         await h.model.imOff()
     }
 
+    func testAResumeWiresLiveStopsFromTheFreshSnapshotAndKeepsThemLive() async throws {
+        let h = try makeHarness(saved: record())
+        await h.model.resumeIfNeeded()
+        XCTAssertEqual(h.model.liveStops, ServiceBuilder.happyPath().journey.stops)
+        await h.clock.waitForSleepCount(1)
+        let refreshed = ServiceBuilder.happyPath(destinationEstimate: "08:57:00")
+        h.provider.details = .success(refreshed)
+        h.clock.tick(advancing: 60)
+        await waitUntil { h.model.liveStops == refreshed.journey.stops }
+        await h.model.imOff()
+    }
+
     func testResumeWithLocationNotGrantedStartsNoLocationAndWarns() async throws {
         let h = try makeHarness(saved: record())
         h.permissions.statuses[.location] = .notDetermined

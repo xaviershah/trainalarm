@@ -45,7 +45,7 @@ See `docs/spec.md` §8 for the full stage list.
 - **Demo (debug builds, no token needed):** a debug build without an RTT token opens in
   demo mode with scripted trains from King's Cross to Edinburgh. iOS also takes
   `-scenario <name>` and Android the `scenario` intent extra, to open one screen directly
-  (`home`, `board`, `confirm`, `tracking`, `tracking-late`, `cancelled`, `dropped`,
+  (`home`, `board`, `confirm`, `tracking`, `tracking-late`, `tracking-at-stop`, `tracking-long`, `cancelled`, `dropped`,
   `feed-lost`, `alarm-not-set`, `ringing`, `ended`, `settings`).
 - **With an RTT token (your own devices only):** iOS: copy `ios/Config/Secrets.xcconfig.example`
   to `ios/Config/Secrets.xcconfig` and paste the token. Android: add

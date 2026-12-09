@@ -17,8 +17,10 @@ struct TrackingView: View {
             VStack(alignment: .leading, spacing: 14) {
                 hero(display, now)
                 alarmCard(display)
-                if let progress = routeProgress(now) { RouteStripView(progress: progress, from: model.from?.name ?? "", to: model.to?.name ?? "") }
                 ForEach(TrackingCards.make(display: display, destination: model.to?.name ?? "Your stop"), id: \.title) { StateCardView(card: $0) }
+                if let timeline = routeTimeline(now) {
+                    RouteTimelineView(timeline: timeline, display: display, routeChanged: model.routeChanged)
+                }
                 Text(TrackingCards.footer(locationOff: display.locationOff)).font(.footnote).foregroundStyle(c.muted)
             }
             .padding(18)
@@ -28,9 +30,9 @@ struct TrackingView: View {
         }
     }
 
-    private func routeProgress(_ now: Date) -> RouteProgress? {
-        guard let confirm = model.confirm, let from = model.from, let to = model.to else { return nil }
-        return RouteProgress.make(stops: confirm.service.journey.stops, from: from.id, to: to.id, eta: model.display.eta, now: now)
+    private func routeTimeline(_ now: Date) -> RouteTimeline? {
+        guard let from = model.from, let to = model.to else { return nil }
+        return RouteTimeline.make(stops: model.liveStops, from: from.id, to: to.id, now: now)
     }
 
     private func hero(_ d: TrackingDisplay, _ now: Date) -> some View {
@@ -96,64 +98,6 @@ struct StateCardView: View {
     }
     private var background: Color {
         switch card.tone { case .warn: return c.accent; case .info: return c.teal; case .error, .plain: return c.surface }
-    }
-}
-
-struct RouteStripView: View {
-    let progress: RouteProgress
-    let from: String
-    let to: String
-    @Environment(\.colors) private var c
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ProgressTrack(fraction: progress.fraction).frame(height: 22)
-            HStack {
-                Text(from)
-                Spacer()
-                Text(to)
-            }
-            .font(.caption).foregroundStyle(c.muted)
-            if let next = progress.nextStop {
-                HStack {
-                    Text("Next stop").foregroundStyle(c.muted)
-                    Text(next.station.name).bold().foregroundStyle(c.head)
-                    Spacer()
-                    if let time = next.bestArrival { DotTime(hm: TimeText.clock(time), size: 20, color: c.head) }
-                }
-                .font(.subheadline)
-            }
-            Text(progress.stopsLeft == 1 ? "1 stop to go" : "\(progress.stopsLeft) stops to go").font(.footnote).foregroundStyle(c.muted)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-    }
-
-    private var label: String {
-        var parts = ["Route from \(from) to \(to)", "\(Int((progress.fraction * 100).rounded())) percent of the way"]
-        if let next = progress.nextStop {
-            parts.append("Next stop \(next.station.name)" + (next.bestArrival.map { " at \(TimeText.clock($0).plain)" } ?? ""))
-        }
-        parts.append(progress.stopsLeft == 1 ? "1 stop to go" : "\(progress.stopsLeft) stops to go")
-        return parts.joined(separator: ". ")
-    }
-}
-
-private struct ProgressTrack: View {
-    let fraction: Double
-    @Environment(\.colors) private var c
-
-    var body: some View {
-        Canvas { context, size in
-            let filledUntil = size.width * CGFloat(fraction)
-            var x: CGFloat = 0.75
-            while x < size.width {
-                context.fill(Path(CGRect(x: x, y: 0, width: 1.5, height: size.height)), with: .color(x < filledUntil ? c.teal : c.muted))
-                x += 7
-            }
-            context.fill(Path(CGRect(x: max(0, min(size.width - 3, filledUntil - 1.5)), y: -3, width: 3, height: size.height + 6)), with: .color(c.accent))
-        }
-        .accessibilityHidden(true)
     }
 }
 

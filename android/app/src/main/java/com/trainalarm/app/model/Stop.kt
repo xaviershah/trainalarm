@@ -33,4 +33,8 @@ data class Stop(
     /** Best-known arrival time: live estimate if we have one, else the timetable. */
     val bestArrival: Instant?
         get() = estimatedArrival ?: scheduledArrival
+
+    /** Best-known departure time: live estimate if we have one, else the timetable. */
+    val bestDeparture: Instant?
+        get() = estimatedDeparture ?: scheduledDeparture
 }
