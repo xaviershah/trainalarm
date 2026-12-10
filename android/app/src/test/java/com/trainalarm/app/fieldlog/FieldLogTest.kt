@@ -149,6 +149,7 @@ class FieldLogTest {
     @Test fun providerErrorNames() {
         assertEquals("http(400)", FieldLogFormat.providerError(ProviderError.Http(400)))
         assertEquals("network", FieldLogFormat.providerError(ProviderError.Network("x")))
+        assertEquals("http(429)", FieldLogFormat.providerError(ProviderError.RateLimited(30)))
         assertEquals("malformed", FieldLogFormat.providerError(ProviderError.Malformed("x")))
         assertEquals("other", FieldLogFormat.providerError(IOException("x")))
     }

@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.trainalarm.app.BuildConfig
+import com.trainalarm.app.Credits
 import com.trainalarm.app.PermissionKind
 import com.trainalarm.app.PermissionStatus
 import com.trainalarm.app.SessionModel
@@ -129,6 +132,28 @@ fun SettingsScreen(model: SessionModel, settings: SettingsStore, onClose: () -> 
                 }
             }
         }
+        model.batteryUnrestricted?.let { unrestricted ->
+            Section("Battery") {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clearAndSetSemantics {
+                        contentDescription = "Battery. $BATTERY_REASON ${if (unrestricted) "Unrestricted" else "Restricted"}."
+                    }) {
+                        Text("Battery", fontSize = 15.sp, color = c.head)
+                        Text(BATTERY_REASON, fontSize = 13.sp, color = c.muted)
+                    }
+                    if (unrestricted) {
+                        Pill("Unrestricted", modifier = Modifier.clearAndSetSemantics { })
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Pill("Restricted", PillStyle.BAD, Modifier.clearAndSetSemantics { })
+                            Text("Fix", fontSize = 15.sp, color = c.tealText, modifier = Modifier
+                                    .semantics { contentDescription = "Fix battery restriction" }
+                                    .clickable(role = Role.Button) { model.openBatterySettings() }.padding(12.dp))
+                        }
+                    }
+                }
+            }
+        }
         Section("Test alarm") {
             BigButton("Test alarm in 10 seconds", { scope.launch { model.scheduleTestAlarm() } }, style = ButtonStyle.GHOST, enabled = model.canTestAlarm)
             when (val state = model.testAlarm) {
@@ -142,13 +167,25 @@ fun SettingsScreen(model: SessionModel, settings: SettingsStore, onClose: () -> 
         }
         Section("About") {
             Text("Station data: NaPTAN, Open Government Licence v3.0.", fontSize = 13.sp, color = c.text)
-            Text("Train times: Realtime Trains, realtimetrains.co.uk.", fontSize = 13.sp, color = c.text)
+            CreditLink(Credits.SITE_TEXT, Credits.SITE_URL, Credits.SITE_LABEL)
+            CreditLink(Credits.TERMS_TEXT, Credits.TERMS_URL, Credits.TERMS_LABEL)
             Text("Version ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = c.muted)
         }
         if (BuildConfig.DEBUG) {
             Text("Developer alarm harness", fontSize = 13.sp, color = c.muted, modifier = Modifier.clickable(role = Role.Button) { showingDev = true }.padding(12.dp))
         }
     }
+}
+
+@Composable
+private fun CreditLink(text: String, url: String, label: String) {
+    val uriHandler = LocalUriHandler.current
+    Text(
+        text, fontSize = 13.sp, color = LocalColors.current.text, textDecoration = TextDecoration.Underline,
+        modifier = Modifier
+            .clickable(role = Role.Button, onClickLabel = label) { uriHandler.openUri(url) }
+            .semantics { contentDescription = label },
+    )
 }
 
 @Composable
@@ -160,6 +197,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     }
 }
 
+internal const val BATTERY_REASON = "Some phones stop background apps to save power. Unrestricted lets live updates keep going. Optional."
+
 internal fun permissionPillText(status: PermissionStatus) = if (status == PermissionStatus.DENIED) "Off" else "Not asked"
 
 internal fun permissionStatusWords(status: PermissionStatus) = when (status) {
@@ -168,11 +207,12 @@ internal fun permissionStatusWords(status: PermissionStatus) = when (status) {
     PermissionStatus.NOT_DETERMINED -> "Not asked yet"
 }
 
-private fun permissionTitle(kind: PermissionKind) = when (kind) {
+internal fun permissionTitle(kind: PermissionKind) = when (kind) {
     PermissionKind.ALARM -> "Alarms"
     PermissionKind.NOTIFICATIONS -> "Notifications"
     PermissionKind.LOCATION -> "Location"
     PermissionKind.FULL_SCREEN_INTENT -> "Full-screen alerts"
+    PermissionKind.BACKGROUND_LOCATION -> "Keep tracking when the app is closed"
 }
 
 private fun permissionReason(kind: PermissionKind) = when (kind) {
@@ -180,6 +220,7 @@ private fun permissionReason(kind: PermissionKind) = when (kind) {
     PermissionKind.NOTIFICATIONS -> "Needed to show the alarm."
     PermissionKind.LOCATION -> "Sharpens the arrival time. Optional."
     PermissionKind.FULL_SCREEN_INTENT -> "Lets the alarm take over the lock screen. Optional."
+    PermissionKind.BACKGROUND_LOCATION -> "Lets live updates carry on when you leave the app. Choose Allow all the time for location. Optional."
 }
 
 /** The system page where this permission can be switched on, else the app's details page. */

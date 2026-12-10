@@ -86,7 +86,7 @@ confirm hands-on before relying on it.
 - **Feed outage**: fall back to last-known trajectory + GPS-derived pace;
   keep retrying the live poll on schedule.
 
-Poll interval: roughly every 30–60s while a journey is active.
+Poll interval: 60s base while a journey is active; 90s when the alarm is 20 to 60 minutes away and 180s when it is more than 60 minutes away (`PollCadence`, Stage 5). After a 429 the next poll waits at least `Retry-After`, with a doubling backoff capped at 600s.
 
 ## 5. Alarm delivery
 
@@ -109,10 +109,13 @@ Poll interval: roughly every 30–60s while a journey is active.
   service started from the alarm receiver, and a full-screen-intent
   notification (`USE_FULL_SCREEN_INTENT`; `systemExempted` is the recorded
   fallback type). Not yet verified on a device.
-- A timetable-based local notification is scheduled as a fallback the
-  moment a journey starts, independent of whether live tracking is still
-  running in the background — belt-and-braces against either OS killing
-  the process.
+- **Not built (found in the 2026-12-10 project review):** a separate timetable-based
+  local notification as a fallback. What exists instead is the alarm itself: it is
+  registered with the OS (AlarmKit, `AlarmManager.setAlarmClock`) when tracking
+  starts and is moved as live times change, so if the app is killed it still rings
+  at the last accepted time (verified on iOS after a force-quit, Stage 3). It will
+  not move for later delays while the app is dead. Decide whether a second,
+  independent notification is worth building; until then no text may promise one.
 
 ## 6. Decided
 
@@ -130,10 +133,25 @@ Poll interval: roughly every 30–60s while a journey is active.
 - Monetisation model, if any.
 - RTT token distribution: RTT's terms forbid a token inside a distributed app, so builds with a token are
   for the developer's own devices only. A small backend proxy that holds the token is needed before any beta.
+  A reference proxy now exists (`tools/proxy`, not deployed); see the Stage 6 gates and `docs/release-prep.md`.
 - Multi-leg/connection journeys, auto-detection of boarded train, and a
   second country's data provider are all explicitly deferred (v2/v3).
 
 ## 8. Stages
+
+At a glance (details per stage below; "device-pending" means unit-tested but never run on a phone):
+
+| Stage | What | State |
+|---|---|---|
+| 0 | Repo scaffold | Done |
+| 1 | Journey model, RTT provider, station data | Done |
+| 2 | Tracking, ETA, live-change logic | Done |
+| 3 | Alarm delivery | iOS verified on a device; Android device test pending, NOT done |
+| 4 | UI build | Built; iOS seen in the simulator, Android never seen |
+| 4b | Map screen | Not built (a route timeline shipped as the interim view) |
+| 5 | Background hardening | Built, device-pending, NOT done |
+| 6 | Closed beta gates | All open: proxy not deployed, RTT agreement, BST capture, device runs |
+| 7 | Store submission | Drafts only (`docs/store-prep.md`); nothing submitted |
 
 0. Repo scaffold (this stage).
 1. Journey model & UK provider (RTT) — DONE. `Station`/`Stop`/`Journey`/
@@ -159,8 +177,7 @@ Poll interval: roughly every 30–60s while a journey is active.
    flapping, the past-fire clamp, scheduler refusal and arrival, including the
    60s reschedule threshold; all unit-tested, no UI. The pure `JourneyMonitor`
    holds the logic; `JourneyTracker` is the poll loop and event stream.
-   The real `AlarmScheduler` implementations arrived in Stage 3. The real clock, GPS plumbing and app wiring arrived in Stage 4. Not done: background execution
-   (Stage 5). On Android a blocking `HttpURLConnection` read cannot be
+   The real `AlarmScheduler` implementations arrived in Stage 3. The real clock, GPS plumbing and app wiring arrived in Stage 4. Background execution is built in Stage 5 (device-pending). On Android a blocking `HttpURLConnection` read cannot be
    interrupted, so `stop()` can lag by up to the 10s timeout. Once an alarm's
    scheduled time has passed, a later slip never re-arms it. Tracking ends
    itself only on arrival: while the destination is lost or cancelled or the
@@ -181,21 +198,41 @@ Poll interval: roughly every 30–60s while a journey is active.
    fixed: the Android tracker `cancel()` is guarded, and `start()` after
    `stop()` is a no-op on both platforms.
 4. UI build — built; checked in demo mode and on the iOS simulator. The token exchange, service identity and time parsing were checked against real RTT responses on 2026-12-07 (read-only) and are fixture-tested on both platforms; the foreground field run on an iPhone against live RTT data (`docs/field-test.md`) was done on 2026-12-07 and passed: a normal journey (13 clean polls, the live ETA matched another source, the alarm rang at the logged time), one forced live 401 recovered by one token exchange and one retry, losing the data feed (airplane mode) fell back to a last-known estimate and recovered, tracking with location off kept working from train data (the user was not told: fixed by the "Location is off" card), and every lead-time minute 1 to 30 was selectable. Not yet seen: the GPS-pace estimate (it needs the user moving) and any British Summer Time date. Android unseen. Core screens on both
-   platforms (home with nearest station, confirm, tracking with a route strip, ringing, ended, settings) in a
+   platforms (home with nearest station, confirm, tracking with a live route timeline (a header, then one row per stop with live times and an estimated train position), ringing, ended, settings) in a
    dark and a light theme (orange `#F36509`, near-black `#201D1C`, teal `#015D67`; Anton and Doto fonts), a
    debug demo mode needing no token, and screenshots in `docs/ui-screenshots/`. The Android screens compiled,
    passed tests and lint, but were never seen (no emulator), so there are no Android screenshots yet. Not done:
    the GPS-pace estimate while moving, alarm delivery (the iOS ring signal, the AlarmKit button text and
-   tint and the Settings test alarm are unit-tested but not checked on a device), and background tracking (Stage 5). The lead-time ruler picks any whole minute from 1 to 30 (a follow-up to Stage 4): the iOS ruler and its four screenshots were seen in the simulator; the Android ruler was compiled and unit-tested only, never seen.
+   tint and the Settings test alarm are unit-tested but not checked on a device), and background tracking (built in Stage 5, device-pending). The lead-time ruler picks any whole minute from 1 to 30 (a follow-up to Stage 4): the iOS ruler and its four screenshots were seen in the simulator; the Android ruler was compiled and unit-tested only, never seen.
 4b. Map screen — own spec: the route map from the UX reference, with its attribution, once a map
-   library is chosen.
+   library is chosen. The map is still planned and not built. A route timeline on the tracking screen shipped as the
+   interim richer view: built and unit-tested on
+   both platforms, iOS seen in the simulator only; Android look, a real ride and the accuracy of the estimated
+   position are unproven.
 5. Background-reliability hardening — dedicated stage; this is the #1
    failure mode across every competitor found in research.
+   **Status: built and unit-tested on both platforms, device-pending. NOT DONE.**
+   Built (the design spec was deleted after the merge, as the workflow requires; this entry is the record): a persisted active
+   journey and `SessionModel.resumeIfNeeded()` (resume after the app is killed, never re-ringing an alarm that
+   has passed); `Retry-After` parsing, `PollCadence` (60 s base, 90 s / 180 s when far) and 429 backoff; a
+   settings-only `backgroundLocation` permission (Always on iOS, `ACCESS_BACKGROUND_LOCATION` on Android);
+   iOS `CLBackgroundActivitySession`, background updates and significant-change monitoring; an Android
+   `location` foreground service with an "I'm off" action, a battery-settings row and truthful footer copy.
+   Ships when: the checks in `docs/device-test-stage5.md` pass on a real iPhone and a real Android 14+ phone.
+   Unproven (no check has been run): a Swift sleep and `URLSession` loop staying alive while backgrounded on
+   iOS; relaunch after a force-quit and creating the background session from a relaunch on iOS 26; the iOS
+   `CLLocationManager` property combination; the Android `START_STICKY` restart from the background, swipe
+   from recents (OEM variation), whether the service notification can be dismissed; and the behaviour of a real
+   429. Android has never been seen on a device, so all Android Stage 5 UI and the Stage 3 alarm tests are
+   still pending. CI green says nothing about device behaviour.
 6. Closed beta (TestFlight / Play internal testing). Release gates, all open:
    - a live capture of a board and a service on a British Summer Time date (the 2026-12-07 captures are GMT, so the offset-less local-time rule is not yet proven against BST);
-   - honour `Retry-After` and adapt the poll cadence (a session polls once a minute, about 60 requests an hour, against a 100 an hour limit);
-   - a backend proxy, so no RTT token ships in the app;
-   - the commercial agreement with Realtime Trains, and credit to them in the app;
+   - `Retry-After` and the slower cadence are built and unit-tested in Stage 5 (60 s base, 90/180 s when far, 429 backoff); how a real 429 behaves on a device is unproven, so the gate stays open until a log shows one handled or a beta run stays under 100 requests an hour;
+   - a backend proxy, so no RTT token ships in the app: a reference proxy is built (`tools/proxy`, Python standard library, 98 unit tests,
+     CI job `proxy.yml`) and both apps can use it in Release through a build setting (iOS `RTT_PROXY_BASE_URL`, Android `-Prtt.proxyBaseUrl`;
+     Release never reads a token). Gate still open: the proxy is NOT deployed, per-user quota and app attestation are open, no real RTT call
+     has gone through it, and the RTT commercial agreement is open (`docs/release-prep.md`);
+   - the commercial agreement with Realtime Trains (still open); the credit in the app now exists (Settings > About: "Train times: Realtime Trains" and "Realtime Trains terms", both tappable links), and the agreement may still ask for other wording;
    - a check of the fixture terms (the live-derived fixtures are checked into the repo).
 7. Store submission (AlarmKit review on iOS; exact-alarm category
    qualification on Android).

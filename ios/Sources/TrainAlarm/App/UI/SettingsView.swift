@@ -41,7 +41,12 @@ struct SettingsView: View {
                 }
                 section("About") {
                     Text("Station data: NaPTAN, Open Government Licence v3.0.").font(.footnote).foregroundStyle(c.text)
-                    Text("Train times: Realtime Trains, realtimetrains.co.uk.").font(.footnote).foregroundStyle(c.text)
+                    Link(Credits.siteText, destination: Credits.siteURL)
+                        .font(.footnote).underline().foregroundStyle(c.text)
+                        .accessibilityLabel(Credits.siteAccessibilityLabel)
+                    Link(Credits.termsText, destination: Credits.termsURL)
+                        .font(.footnote).underline().foregroundStyle(c.text)
+                        .accessibilityLabel(Credits.termsAccessibilityLabel)
                     Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
                         .font(.footnote).foregroundStyle(c.muted)
                 }
@@ -128,6 +133,7 @@ struct SettingsView: View {
         case .notifications: return "Notifications"
         case .location: return "Location"
         case .fullScreenIntent: return "Full-screen alerts"
+        case .backgroundLocation: return "Keep tracking when the app is closed"
         }
     }
 
@@ -137,6 +143,7 @@ struct SettingsView: View {
         case .notifications: return "Needed to show the alarm."
         case .location: return "Sharpens the arrival time. Optional."
         case .fullScreenIntent: return "Lets the alarm take over the lock screen. Optional."
+        case .backgroundLocation: return "Lets live updates carry on when you leave the app. Choose Always for location. Optional."
         }
     }
 }

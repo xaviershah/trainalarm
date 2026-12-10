@@ -30,6 +30,7 @@ class SessionModelNearestTest {
     private class Permissions : PermissionsGateway {
         override val requiredKinds = listOf(PermissionKind.ALARM)
         override val optionalKinds = listOf(PermissionKind.LOCATION)
+        override val settingsOnlyKinds = listOf(PermissionKind.BACKGROUND_LOCATION)
         val statuses = mutableMapOf(PermissionKind.ALARM to PermissionStatus.GRANTED, PermissionKind.LOCATION to PermissionStatus.GRANTED)
         val answers = mutableMapOf<PermissionKind, PermissionStatus>()
         val requested = mutableListOf<PermissionKind>()

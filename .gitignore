@@ -24,6 +24,7 @@ android/.cxx/
 .env
 *.local.properties
 ios/Config/Secrets.xcconfig
+ios/Config/Proxy.xcconfig
 
 # Station generator downloads
 tools/stations/.cache/

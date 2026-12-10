@@ -2,10 +2,13 @@ package com.trainalarm.app
 
 import com.trainalarm.app.model.Service
 import com.trainalarm.app.model.Station
+import com.trainalarm.app.model.Stop
 import com.trainalarm.app.provider.ProviderError
 import com.trainalarm.app.provider.StationDirectory
 import com.trainalarm.app.provider.TrainDataProvider
+import com.trainalarm.app.tracking.ActiveJourneyRecord
 import com.trainalarm.app.tracking.EtaSource
+import com.trainalarm.app.tracking.InMemoryActiveJourneyStore
 import com.trainalarm.app.tracking.FailureKind
 import com.trainalarm.app.tracking.TrackerEvent
 import com.trainalarm.app.tracking.FakeAlarmScheduler
@@ -22,8 +25,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,6 +38,7 @@ class SessionModelTest {
         var board: () -> List<Service> = { listOf(ServiceBuilder.happyPath()) }
         var details: () -> Service = { ServiceBuilder.happyPath() }
         var boardCalls = 0
+        var detailCalls = 0
         var lastCallingAt: Station? = null
         override suspend fun searchStations(query: String): List<Station> = emptyList()
         override suspend fun departureBoard(station: Station, from: Instant, callingAt: Station?): List<Service> {
@@ -39,12 +46,16 @@ class SessionModelTest {
             lastCallingAt = callingAt
             return board()
         }
-        override suspend fun serviceDetails(serviceId: String, date: LocalDate): Service = details()
+        override suspend fun serviceDetails(serviceId: String, date: LocalDate): Service {
+            detailCalls += 1
+            return details()
+        }
     }
 
     private class FakePermissions : PermissionsGateway {
         override var requiredKinds = listOf(PermissionKind.ALARM)
         override var optionalKinds = listOf(PermissionKind.LOCATION)
+        override val settingsOnlyKinds = listOf(PermissionKind.BACKGROUND_LOCATION)
         val statuses = mutableMapOf(PermissionKind.ALARM to PermissionStatus.GRANTED, PermissionKind.LOCATION to PermissionStatus.GRANTED)
         val answers = mutableMapOf<PermissionKind, PermissionStatus>()
         val requested = mutableListOf<PermissionKind>()
@@ -73,8 +84,9 @@ class SessionModelTest {
         val clock = FakeClock(ServiceBuilder.time(now))
         val permissions = FakePermissions()
         val settings = SettingsStore(MemoryKeyValues())
+        val journeys = InMemoryActiveJourneyStore()
         val model = SessionModel(provider, scheduler, directory, FakeLocationSource(), clock, permissions, settings, scope,
-            onTrackerEvent = onTrackerEvent)
+            onTrackerEvent = onTrackerEvent, activeJourneys = journeys)
         val wat = directory.station("WAT")!!
         val bsk = directory.station("BSK")!!
     }
@@ -126,6 +138,14 @@ class SessionModelTest {
         model.selectTo(bsk)
         model.loadBoard()
         assertEquals(BoardState.Empty, model.board)
+    }
+
+    @Test fun rateLimitedShowsTheRateLimitedState() = run {
+        provider.board = { throw ProviderError.RateLimited(30) }
+        model.selectFrom(wat)
+        model.selectTo(bsk)
+        model.loadBoard()
+        assertEquals(BoardState.RateLimited, model.board)
     }
 
     @Test fun http429ShowsTheRateLimitedState() = run {
@@ -229,6 +249,15 @@ class SessionModelTest {
         model.imOff()
     }
 
+    @Test fun startNeverRequestsTheSettingsOnlyBackgroundLocationPermission() = run {
+        permissions.statuses[PermissionKind.BACKGROUND_LOCATION] = PermissionStatus.NOT_DETERMINED
+        confirmed()
+        model.start()
+        assertFalse(PermissionKind.BACKGROUND_LOCATION in permissions.requested)
+        assertFalse(PermissionKind.BACKGROUND_LOCATION in model.permissionWarnings)
+        model.imOff()
+    }
+
     @Test fun aGrantedLocationPermission_leavesTheNoticeOff() = run {
         confirmed()
         model.start()
@@ -281,6 +310,62 @@ class SessionModelTest {
         model.returnHome()
         assertEquals(SessionPhase.Selecting, model.phase)
         assertEquals(BoardState.Idle, model.board)
+    }
+
+    // Active journey record
+
+    private fun oldRecord() = ActiveJourneyRecord("OLD", "WAT", "WOK", 5, t("06:00:00"), t("06:10:00"))
+
+    @Test fun theRecordIsSavedOnceTheSchedulerAcceptsTheFirstAlarm() = run {
+        journeys.save(oldRecord())
+        tracking()
+        assertEquals(
+            ActiveJourneyRecord(ServiceBuilder.HAPPY_PATH_ID, "WAT", "BSK", 15, t("08:37:00"), t("08:52:00")),
+            journeys.load()
+        )
+        model.imOff()
+    }
+
+    @Test fun aRefusedScheduleKeepsTheOldRecord() = run {
+        journeys.save(oldRecord())
+        scheduler.failuresRemaining = 1
+        tracking()
+        waitUntil { model.display.alarmNotSet }
+        assertEquals(oldRecord(), journeys.load())
+        clock.tick(60.0)   // the retry is accepted
+        waitUntil { journeys.load() != oldRecord() }
+        assertEquals(t("08:37:00"), journeys.load()?.alarmAt)
+        model.imOff()
+    }
+
+    @Test fun imOffClearsTheRecord() = run {
+        tracking()
+        assertTrue(journeys.load() != null)
+        model.imOff()
+        assertNull(journeys.load())
+    }
+
+    @Test fun imOffClearsTheRecordEvenWhenStoppingTheTrackerThrows() = run {
+        tracking()
+        scheduler.cancelFailure = IllegalStateException("cancel failed")
+        try { model.imOff() } catch (e: IllegalStateException) { /* the clear must not depend on stop succeeding */ }
+        assertNull(journeys.load())
+    }
+
+    @Test fun arrivalClearsTheRecord() = run {
+        tracking()
+        assertTrue(journeys.load() != null)
+        model.handle(TrackerEvent.Arrived(t("08:52:00")))
+        assertEquals(SessionPhase.Ended(EndReason.ARRIVED), model.phase)
+        assertNull(journeys.load())
+    }
+
+    @Test fun anAcceptedScheduleAfterTheSessionEndedDoesNotLeaveARecord() = run {
+        tracking()
+        model.imOff()
+        clock.tick(60.0)
+        yield()
+        assertNull(journeys.load())
     }
 
     // Stale results (generation guards)
@@ -614,6 +699,478 @@ class SessionModelTest {
         assertFalse(model.display.rateLimited)
         assertTrue(model.display.feedLost)
         assertEquals(t("08:01:00"), model.display.lastGoodAt)
+        model.imOff()
+    }
+
+    // Live stops (the wrapper runs under runBlocking here: Main.immediate is not unit-testable without kotlinx-coroutines-test)
+
+    private fun stopsOf(service: Service) = service.journey.stops
+
+    private suspend fun Harness.waitForPolls(baseline: Int, n: Int = 1) {
+        waitUntil { provider.detailCalls >= baseline + n }
+        repeat(50) { yield() }
+    }
+
+    @Test fun liveStops_startAsTheConfirmSnapshotsStops() = run {
+        assertEquals(emptyList<Stop>(), model.liveStops)
+        tracking()
+        assertEquals(stopsOf(ServiceBuilder.happyPath()), model.liveStops)
+        assertFalse(model.routeChanged)
+        model.imOff()
+    }
+
+    @Test fun liveStops_updateAfterASuccessfulPollWithNoExtraProviderCalls() = run {
+        tracking()
+        val baseline = provider.detailCalls
+        val refreshed = ServiceBuilder.happyPath(destinationEstimate = "08:57:00")
+        provider.details = { refreshed }
+        clock.tick(60.0)
+        waitUntil { model.liveStops == stopsOf(refreshed) }
+        waitForPolls(baseline)
+        assertEquals("one tracker poll, one provider call: the wrapper adds none", 1, provider.detailCalls - baseline)
+        assertEquals(1, provider.boardCalls)
+        assertEquals(t("08:57:00"), model.display.eta)
+        model.imOff()
+    }
+
+    @Test fun aFailedPoll_leavesLiveStopsAlone() = run {
+        tracking()
+        val before = model.liveStops
+        val baseline = provider.detailCalls
+        provider.details = { throw ProviderError.Network("offline") }
+        clock.tick(60.0)
+        waitForPolls(baseline)
+        assertEquals(1, provider.detailCalls - baseline)
+        assertEquals(before, model.liveStops)
+        assertFalse(model.routeChanged)
+        model.imOff()
+    }
+
+    @Test fun aRefreshOfAnotherServiceId_isIgnored() = run {
+        tracking()
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00", id = "gb-nr:OTHER:2026-09-13"), model.trackerGeneration)
+        assertEquals(before, model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun aRefreshWithTheCurrentToken_isApplied() = run {
+        tracking()
+        val refreshed = ServiceBuilder.happyPath(destinationEstimate = "09:10:00")
+        model.serviceRefreshed(refreshed, model.trackerGeneration)
+        assertEquals(stopsOf(refreshed), model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun aStaleToken_isIgnoredAfterImOffAndANewStartOfTheSameTrain() = run {
+        tracking()
+        val oldToken = model.trackerGeneration
+        model.imOff()
+        model.returnHome()
+        tracking()
+        assertTrue(model.trackerGeneration != oldToken)
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00"), oldToken)
+        assertEquals(before, model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun aRefresh_isIgnoredAfterImOff() = run {
+        tracking()
+        val token = model.trackerGeneration
+        model.imOff()
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00"), token)
+        assertEquals(before, model.liveStops)
+        assertTrue("imOff bumps the token", model.trackerGeneration != token)
+    }
+
+    @Test fun aRefresh_isIgnoredAfterArrival() = run {
+        tracking()
+        val token = model.trackerGeneration
+        model.handle(TrackerEvent.Arrived(t("08:52:00")))
+        assertEquals(SessionPhase.Ended(EndReason.ARRIVED), model.phase)
+        assertTrue("arrival bumps the token", model.trackerGeneration != token)
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00"), token)
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "09:10:00"), model.trackerGeneration)
+        assertEquals(before, model.liveStops)
+    }
+
+    @Test fun returnHome_clearsLiveStopsAndRouteChangedAndBumpsTheToken() = run {
+        tracking()
+        val token = model.trackerGeneration
+        model.serviceRefreshed(ServiceBuilder.service(listOf(ServiceBuilder.stop("WAT"))), token)
+        assertTrue(model.routeChanged)
+        model.imOff()
+        model.returnHome()
+        assertEquals(emptyList<Stop>(), model.liveStops)
+        assertFalse(model.routeChanged)
+        assertTrue(model.trackerGeneration > token)
+    }
+
+    @Test fun anUnchangedRefresh_doesNotRepublish() = run {
+        tracking()
+        val before = model.liveStops
+        model.serviceRefreshed(ServiceBuilder.happyPath(), model.trackerGeneration)
+        assertSame("an equal list must not be assigned", before, model.liveStops)
+        model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate = "08:58:00"), model.trackerGeneration)
+        assertNotSame("a changed list is assigned", before, model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun aRefreshedListWithoutTheDestination_keepsTheLastTimelineAndFlagsTheRoute() = run {
+        tracking()
+        val kept = model.liveStops
+        val noBsk = ServiceBuilder.service(listOf(
+            ServiceBuilder.stop("WAT"),
+            ServiceBuilder.stop("WOK", scheduledArrival = "08:23:00", estimatedArrival = "08:27:00")))
+        model.serviceRefreshed(noBsk, model.trackerGeneration)
+        assertSame(kept, model.liveStops)
+        assertTrue(model.routeChanged)
+        val back = ServiceBuilder.happyPath(destinationEstimate = "08:55:00")
+        model.serviceRefreshed(back, model.trackerGeneration)
+        assertFalse(model.routeChanged)
+        assertEquals(stopsOf(back), model.liveStops)
+        model.imOff()
+    }
+
+    @Test fun routeChanged_isClearedWhenANewJourneyBegins() = run {
+        tracking()
+        model.serviceRefreshed(ServiceBuilder.service(listOf(ServiceBuilder.stop("WAT"))), model.trackerGeneration)
+        assertTrue(model.routeChanged)
+        model.imOff()
+        model.returnHome()
+        tracking()
+        assertFalse(model.routeChanged)
+        model.imOff()
+    }
+
+    @Test fun resume_wiresLiveStopsFromTheFreshSnapshotAndKeepsThemLive() = resumeRun {
+        model.resumeIfNeeded()
+        assertEquals(ServiceBuilder.happyPath().journey.stops, model.liveStops)
+        clock.awaitSleepCount(1)
+        val refreshed = ServiceBuilder.happyPath(destinationEstimate = "08:57:00")
+        scripted.details = { refreshed }
+        clock.tick(60.0)
+        waitUntil { model.liveStops == refreshed.journey.stops }
+        model.imOff()
+    }
+
+    // Resume (spec "Resume")
+
+    private class ResumeControl : LocationControl {
+        var started = 0
+        var stopped = 0
+        override fun start(): Boolean { started += 1; return true }
+        override fun stop() { stopped += 1 }
+    }
+
+    private class ResumeRig(scope: CoroutineScope, now: String = "08:00:00", saved: ActiveJourneyRecord? = null, provider: TrainDataProvider? = null) {
+        val directory = StationDirectory.parse(
+            """[{"crs":"WAT","name":"London Waterloo","lat":51.5031,"lon":-0.1132},{"crs":"WOK","name":"Woking","lat":51.3189,"lon":-0.5569},{"crs":"BSK","name":"Basingstoke","lat":51.2686,"lon":-1.0872}]"""
+        )
+        val scripted = ScriptedProvider()
+        val scheduler = FakeAlarmScheduler()
+        val clock = FakeClock(ServiceBuilder.time(now))
+        val permissions = FakePermissions()
+        val journeys = InMemoryActiveJourneyStore().also { if (saved != null) it.save(saved) }
+        val control = ResumeControl()
+        val model = SessionModel(provider ?: scripted, scheduler, directory, FakeLocationSource(), clock, permissions,
+            SettingsStore(MemoryKeyValues()), scope, locationControl = control, activeJourneys = journeys)
+    }
+
+    private fun resumeRun(now: String = "08:00:00", saved: ActiveJourneyRecord? = record(), block: suspend ResumeRig.() -> Unit) =
+        runBlocking<Unit> { ResumeRig(this, now, saved).block() }
+
+    private fun record(alarmAt: String = "08:37:00", eta: String? = "08:52:00", destination: String = "BSK") =
+        ActiveJourneyRecord(ServiceBuilder.HAPPY_PATH_ID, "WAT", destination, 15, t(alarmAt), eta?.let { t(it) })
+
+    @Test fun resume_restoresTheTrackingSession() = resumeRun {
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Tracking, model.phase)
+        assertEquals("WAT", model.from?.id)
+        assertEquals("BSK", model.to?.id)
+        assertEquals(15, model.confirm?.leadMinutes)
+        assertEquals(t("08:52:00"), model.display.eta)
+        assertEquals(t("08:47:00"), model.display.scheduledArrival)
+        assertEquals(t("08:37:00"), model.display.alarmAt)
+        assertFalse(model.display.locationOff)
+        assertEquals(1, control.started)
+        assertTrue("resume never prompts", permissions.requested.isEmpty())
+        assertEquals(record(), journeys.load())
+        clock.awaitSleepCount(1)
+        model.imOff()
+    }
+
+    @Test fun resume_withLocationNotGrantedStartsNoLocationAndWarns() = resumeRun {
+        permissions.statuses[PermissionKind.LOCATION] = PermissionStatus.NOT_DETERMINED
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Tracking, model.phase)
+        assertEquals(0, control.started)
+        assertTrue(model.display.locationOff)
+        assertTrue(permissions.requested.isEmpty())
+        clock.awaitSleepCount(1)
+        model.imOff()
+    }
+
+    @Test fun resume_recordOlderThanTheEtaPlusAnHourIsClearedAndIgnored() = resumeRun(now = "09:53:00") {
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Selecting, model.phase)
+        assertNull(journeys.load())
+        assertEquals(1, control.stopped)
+        assertTrue(scheduler.attempts.isEmpty())
+    }
+
+    @Test fun resume_recordWithNoEtaExpiresAnHourAfterTheAlarmTime() = resumeRun(now = "09:38:00", saved = record(eta = null)) {
+        model.resumeIfNeeded()
+        assertNull(journeys.load())
+        assertEquals(SessionPhase.Selecting, model.phase)
+    }
+
+    @Test fun resume_aPassedAlarmWithinTheExpiryWindowIsClearedByRuleTwo() = resumeRun(now = "09:00:00") {
+        model.resumeIfNeeded()
+        assertNull(journeys.load())
+        assertEquals(SessionPhase.Selecting, model.phase)
+    }
+
+    @Test fun resume_anAlarmTimeThatHasPassedIsClearedWithoutRingingAgain() = resumeRun(now = "08:37:00") {
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Selecting, model.phase)
+        assertNull(journeys.load())
+        assertTrue(scheduler.attempts.isEmpty())
+        assertEquals(1, control.stopped)
+    }
+
+    @Test fun resume_noRecordStopsLocationAndStaysHome() = resumeRun(saved = null) {
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Selecting, model.phase)
+        assertEquals(1, control.stopped)
+        assertEquals(0, control.started)
+    }
+
+    @Test fun resume_aFailedFetchKeepsTheRecordAndStaysHome() = resumeRun {
+        scripted.details = { throw ProviderError.Network("offline") }
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Selecting, model.phase)
+        assertEquals(record(), journeys.load())
+        assertEquals(0, control.started)
+        assertFalse(model.isResuming)
+    }
+
+    @Test fun resume_aRateLimitedFetchKeepsTheRecordAndStaysHome() = resumeRun {
+        scripted.details = { throw ProviderError.RateLimited(30) }
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Selecting, model.phase)
+        assertEquals(record(), journeys.load())
+    }
+
+    @Test fun resume_anHttp429FetchKeepsTheRecordAndStaysHome() = resumeRun {
+        scripted.details = { throw ProviderError.Http(429) }
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Selecting, model.phase)
+        assertEquals(record(), journeys.load())
+    }
+
+    @Test fun resume_anUnexpectedExceptionKeepsTheRecordAndStaysHome() = resumeRun {
+        scripted.details = { throw IllegalStateException("mapper blew up") }
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Selecting, model.phase)
+        assertEquals(record(), journeys.load())
+        assertFalse(model.isResuming)
+        assertEquals(0, control.started)
+        assertEquals(0, clock.sleepCount)
+    }
+
+    @Test fun resume_aStationMissingFromTheDirectoryKeepsTheRecordAndStaysHome() = resumeRun(saved = record(destination = "XXX")) {
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Selecting, model.phase)
+        assertEquals(record(destination = "XXX"), journeys.load())
+        assertEquals(0, control.started)
+    }
+
+    @Test fun resume_anUnchangedEtaMakesNoSchedulerCall() = resumeRun {
+        model.resumeIfNeeded()
+        clock.awaitSleepCount(1)
+        assertTrue(scheduler.attempts.isEmpty())
+        model.imOff()
+    }
+
+    @Test fun resume_aShiftedEtaSchedulesOnceAndUpdatesTheRecord() = resumeRun {
+        scripted.details = { ServiceBuilder.happyPath(destinationEstimate = "09:07:00") }
+        model.resumeIfNeeded()
+        clock.awaitSleepCount(1)
+        assertEquals(listOf(t("08:52:00")), scheduler.attempts)
+        waitUntil { journeys.load()?.alarmAt == t("08:52:00") }
+        model.imOff()
+    }
+
+    private class GatedResumeRig(scope: CoroutineScope, saved: ActiveJourneyRecord?) {
+        val provider = GatedProvider()
+        val rig = ResumeRig(scope, saved = saved, provider = provider)
+        val model get() = rig.model
+    }
+
+    private fun gatedResume(block: suspend CoroutineScope.(GatedResumeRig) -> Unit) =
+        runBlocking<Unit> { block(GatedResumeRig(this, record())) }
+
+    @Test fun resume_aSecondCallWhileOneIsInFlightDoesNothing() = gatedResume { g ->
+        val first = launch { g.model.resumeIfNeeded() }
+        g.provider.waitForDetailCalls(1)
+        assertTrue(g.model.isResuming)
+        g.model.resumeIfNeeded()          // returns at once
+        assertEquals(1, g.provider.detailWaiters.size)
+        g.provider.detailWaiters[0].complete(ServiceBuilder.happyPath())
+        first.join()
+        assertEquals(SessionPhase.Tracking, g.model.phase)
+        assertFalse(g.model.isResuming)
+        g.model.resumeIfNeeded()          // not selecting any more: still one tracker
+        assertEquals(1, g.provider.detailWaiters.size)
+        g.rig.clock.awaitSleepCount(1)
+        g.model.imOff()
+    }
+
+    @Test fun resume_returnHomeDuringAResumeDropsTheResult() = gatedResume { g ->
+        val resume = launch { g.model.resumeIfNeeded() }
+        g.provider.waitForDetailCalls(1)
+        g.model.returnHome()
+        g.provider.detailWaiters[0].complete(ServiceBuilder.happyPath())
+        resume.join()
+        assertEquals(SessionPhase.Selecting, g.model.phase)
+        assertNull(g.model.from)
+        assertEquals(record(), g.rig.journeys.load())
+        assertFalse(g.model.isResuming)
+    }
+
+    @Test fun imOff_withNoTrackerStillCancelsTheAlarmOnceAndClearsTheRecord() = resumeRun {
+        model.imOff()
+        assertEquals(1, scheduler.cancelCount)
+        assertNull(journeys.load())
+        assertEquals(1, control.stopped)
+        assertEquals(SessionPhase.Ended(EndReason.IM_OFF), model.phase)
+    }
+
+    @Test fun imOff_withNoTrackerSurvivesAThrowingCancel() = resumeRun {
+        scheduler.cancelFailure = IllegalStateException("boom")
+        model.imOff()
+        assertNull(journeys.load())
+        assertEquals(SessionPhase.Ended(EndReason.IM_OFF), model.phase)
+    }
+
+    @Test fun imOff_duringAnInFlightResumeLeavesNoTracker() = gatedResume { g ->
+        val resume = launch { g.model.resumeIfNeeded() }
+        g.provider.waitForDetailCalls(1)
+        g.model.imOff()
+        g.provider.detailWaiters[0].complete(ServiceBuilder.happyPath())
+        resume.join()
+        assertEquals(SessionPhase.Ended(EndReason.IM_OFF), g.model.phase)
+        assertNull(g.model.from)
+        assertNull(g.rig.journeys.load())
+        assertEquals(1, g.rig.scheduler.cancelCount)
+        assertTrue(g.rig.scheduler.attempts.isEmpty())
+        assertFalse(g.model.isResuming)
+    }
+
+    @Test fun resumeAndReport_aSecondCallerWaitsForTheResumeInFlightAndReportsTrue() = gatedResume { g ->
+        val first = launch { g.model.resumeIfNeeded() }
+        g.provider.waitForDetailCalls(1)
+        val results = mutableListOf<Boolean>()
+        val second = launch { resumeAndReport(false, g.model, { results += it }, { fail("no error expected") }) }
+        yield()
+        assertTrue("must not report while the first resume is in flight", results.isEmpty())
+        g.provider.detailWaiters[0].complete(ServiceBuilder.happyPath())
+        first.join()
+        second.join()
+        assertEquals(listOf(true), results)
+        g.rig.clock.awaitSleepCount(1)
+        g.model.imOff()
+    }
+
+    @Test fun resumeAndReport_withNoRecordReportsFalse() = resumeRun(saved = null) {
+        val results = mutableListOf<Boolean>()
+        resumeAndReport(false, model, { results += it }, { fail("no error expected") })
+        assertEquals(listOf(false), results)
+    }
+
+    @Test fun resume_pickingAndChoosingAreIgnoredWhileResuming() = gatedResume { g ->
+        val resume = launch { g.model.resumeIfNeeded() }
+        g.provider.waitForDetailCalls(1)
+        g.model.selectFrom(g.rig.directory.station("WOK"))
+        g.model.selectTo(g.rig.directory.station("BSK"))
+        assertNull(g.model.from)
+        assertNull(g.model.to)
+        assertFalse(g.model.canStart)
+        g.model.choose(ServiceBuilder.happyPath())
+        assertEquals("choose made no request", 1, g.provider.detailWaiters.size)
+        g.provider.detailWaiters[0].complete(ServiceBuilder.happyPath())
+        resume.join()
+        assertEquals(SessionPhase.Tracking, g.model.phase)
+        assertEquals("WAT", g.model.from?.id)
+        g.model.imOff()
+    }
+
+    @Test fun resume_racingStartLeavesOneTracker() = resumeRun {
+        scripted.board = { listOf(ServiceBuilder.happyPath()) }
+        permissions.statuses[PermissionKind.ALARM] = PermissionStatus.NOT_DETERMINED
+        permissions.answers[PermissionKind.ALARM] = PermissionStatus.GRANTED
+        model.selectFrom(directory.station("WAT"))
+        model.selectTo(directory.station("BSK"))
+        model.loadBoard()
+        model.choose((model.board as BoardState.Loaded).services[0])
+        model.setLead(15)
+        coroutineScope {
+            launch { model.start() }
+            launch { model.resumeIfNeeded() }   // phase is Confirming: does nothing
+        }
+        clock.awaitSleepCount(1)
+        assertEquals(SessionPhase.Tracking, model.phase)
+        assertEquals("only the started session scheduled", 1, scheduler.attempts.size)
+        model.imOff()
+    }
+
+    @Test fun resume_isIgnoredWhenNotSelecting() = resumeRun {
+        scripted.board = { listOf(ServiceBuilder.happyPath()) }
+        model.selectFrom(directory.station("WAT"))
+        model.selectTo(directory.station("BSK"))
+        model.loadBoard()
+        model.choose((model.board as BoardState.Loaded).services[0])
+        assertEquals(SessionPhase.Confirming, model.phase)
+        model.resumeIfNeeded()
+        assertEquals(SessionPhase.Confirming, model.phase)
+        assertEquals(record(), journeys.load())
+        assertEquals(0, control.stopped)
+    }
+
+    @Test fun resume_anEtaAfterMidnightResumes() {
+        val day = 86_400L
+        val midnightEta = t("00:20:00").plusSeconds(day)
+        val service = ServiceBuilder.service(listOf(
+            ServiceBuilder.stop("WAT"),
+            Stop(ServiceBuilder.station("BSK"), midnightEta, null, midnightEta, null)
+        ))
+        val saved = ActiveJourneyRecord(ServiceBuilder.HAPPY_PATH_ID, "WAT", "BSK", 15, t("00:05:00").plusSeconds(day), midnightEta)
+        resumeRun(now = "23:30:00", saved = saved) {
+            scripted.details = { service }
+            model.resumeIfNeeded()
+            assertEquals(SessionPhase.Tracking, model.phase)
+            assertEquals(midnightEta, model.display.eta)
+            clock.awaitSleepCount(1)
+            assertTrue(scheduler.attempts.isEmpty())
+            model.imOff()
+        }
+    }
+
+    @Test fun resume_demoModeNeverResumes() = resumeRun {
+        resumeUnlessDemo(isDemo = true, model = model)
+        assertEquals(SessionPhase.Selecting, model.phase)
+        assertEquals(record(), journeys.load())
+        assertEquals(0, control.stopped)
+    }
+
+    @Test fun resume_realModeResumesThroughTheWiringHelper() = resumeRun {
+        resumeUnlessDemo(isDemo = false, model = model)
+        assertEquals(SessionPhase.Tracking, model.phase)
+        clock.awaitSleepCount(1)
         model.imOff()
     }
 }

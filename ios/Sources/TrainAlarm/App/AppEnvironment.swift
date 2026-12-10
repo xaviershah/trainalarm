@@ -12,6 +12,12 @@ struct AppEnvironment {
     let opensSettings: Bool
     let applyScenario: (() async -> Void)?
 
+    /// Called from the root view at launch. The demo never resumes: it has no real alarm to pick up.
+    func resumeJourneyIfReal() async {
+        guard !isDemo else { return }
+        await model.resumeIfNeeded()
+    }
+
     static func make(arguments: [String] = ProcessInfo.processInfo.arguments) -> AppEnvironment {
         let settings = SettingsStore()
         let directory: StationDirectory
@@ -20,16 +26,27 @@ struct AppEnvironment {
         }
         let clock = SystemTrackerClock()
         let location = CoreLocationSource()
+        #if DEBUG
         let token = RttToken.current
+        let isDebug = true
+        let debugOverride = RttEndpoint.debugOverride(arguments: arguments)
+        #else
+        let token: String? = nil
+        let isDebug = false
+        let debugOverride: String? = nil
+        #endif
+        // The only place config becomes a data source: Release never reads the token or the override (see resolve).
+        let endpoint = RttEndpoint.resolve(token: token, proxyBaseURL: RttEndpoint.buildProxyBaseURL,
+                                           isDebug: isDebug, debugOverride: debugOverride)
 
         #if DEBUG
         let scenario = Scenario.from(arguments: arguments)
-        if scenario != nil || token == nil || arguments.contains("-demo") {
+        if endpoint.entersDemo(hasScenario: scenario != nil, demoArgument: arguments.contains("-demo")) {
             // The demo has its own clock (`-demo-speed N` makes it faster) and an alarm that tells the app when it rings.
             let demoClock = DemoClock(speed: Scenario.speed(from: arguments))
             let ring = RingBox()
             let model = SessionModel(
-                provider: DirectoryBackedProvider(base: DemoProvider(clock: demoClock, underway: scenario?.trainIsUnderway ?? false), directory: directory),
+                provider: DirectoryBackedProvider(base: DemoProvider(clock: demoClock, underway: scenario?.trainIsUnderway ?? false, atStop: scenario?.trainIsAtStop ?? false, long: scenario?.usesLongRoute ?? false), directory: directory),
                 scheduler: DemoAlarmScheduler(clock: demoClock) { ring.handler?() }, directory: directory, location: location,
                 clock: demoClock, permissions: DemoPermissions(), settings: settings, locationControl: location)
             ring.handler = { [weak model] in model?.alarmRang() }
@@ -45,20 +62,21 @@ struct AppEnvironment {
         #else
         let fieldLog: FieldLogSink? = nil
         #endif
-        var tokens: AccessTokenSource? = token.map { refresh in
-            RttAccessTokenSource(refreshToken: refresh, onEvent: { event in fieldLog?.log(event) })
+        let onResponse: (RttResponseInfo) -> Void = { info in fieldLog?.log(FieldLogFormat.http(info)) }
+        let onNote: (String) -> Void = { note in fieldLog?.log(note) }
+        var base: TrainDataProvider
+        switch endpoint {
+        case .direct(let refresh):
+            var tokens: AccessTokenSource = RttAccessTokenSource(refreshToken: refresh, onEvent: { event in fieldLog?.log(event) })
+            #if DEBUG
+            if arguments.contains("-trainalarm-expire-access-token") { tokens = FirstTokenInvalidSource(base: tokens) }
+            #endif
+            base = RttProvider(tokens: tokens, onResponse: onResponse, onNote: onNote)
+        case .proxy(let url):
+            base = RttProvider(proxyBaseUrl: url, onResponse: onResponse, onNote: onNote)
+        case .unavailable:
+            base = UnavailableProvider()
         }
-        #if DEBUG
-        if arguments.contains("-trainalarm-expire-access-token"), let inner = tokens {
-            tokens = FirstTokenInvalidSource(base: inner)
-        }
-        #endif
-        let rtt = tokens.map { source in
-            RttProvider(tokens: source,
-                        onResponse: { info in fieldLog?.log(FieldLogFormat.http(info)) },
-                        onNote: { note in fieldLog?.log(note) })
-        }
-        var base: TrainDataProvider = rtt ?? UnavailableProvider()
         var locationSource: LocationSource = location
         var alarms: AlarmScheduler = AlarmKitScheduler(client: SystemAlarmKitClient())
         if let fieldLog {
@@ -70,8 +88,9 @@ struct AppEnvironment {
             provider: DirectoryBackedProvider(base: base, directory: directory),
             scheduler: alarms, directory: directory, location: locationSource,
             clock: clock, permissions: SystemPermissions(), settings: settings, locationControl: location,
-            onTrackerEvent: fieldLog.map { sink in { event in sink.log(FieldLogFormat.event(event)) } })
-        return AppEnvironment(model: model, settings: settings, liveDataSetUp: token != nil, isDemo: false,
+            onTrackerEvent: fieldLog.map { sink in { event in sink.log(FieldLogFormat.event(event)) } },
+            activeJourneys: UserDefaultsActiveJourneyStore())
+        return AppEnvironment(model: model, settings: settings, liveDataSetUp: endpoint.liveDataSetUp, isDemo: false,
                               opensSettings: false, applyScenario: nil)
     }
 }

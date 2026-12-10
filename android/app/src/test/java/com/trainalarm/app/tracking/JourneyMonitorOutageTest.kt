@@ -119,10 +119,19 @@ class JourneyMonitorOutageTest {
         h.poll(happy(), advancing = 45.0, fix = FixSpec(0.0, 0.0))
         h.poll(happy(), advancing = 45.0, fix = FixSpec(0.0, 0.02))  // two fresh fixes: GPS would apply
         // No new fix arrives, so the insertion-time prune never runs; only gpsEta's own age filter
-        // can drop the now 245s and 200s old fixes (the limit is 135s).
-        val events = h.fail(FailureKind.Network, advancing = 200.0, fix = null)
+        // can drop the now 645s and 600s old fixes (the limit is 540s).
+        val events = h.fail(FailureKind.Network, advancing = 600.0, fix = null)
 
-        assertEquals(estimated("08:52:00", EtaSource.LAST_KNOWN_TRAJECTORY, 200.0, false), events.last())
+        assertEquals(estimated("08:52:00", EtaSource.LAST_KNOWN_TRAJECTORY, 600.0, false), events.last())
+    }
+
+    @Test
+    fun twoFixesOneSlowCadenceApartBothSurviveInTheMonitor() {
+        val h = MonitorHarness(coordinate = farDestination)
+        h.start(happy())
+        h.poll(happy(), advancing = 45.0, fix = FixSpec(0.0, 0.0))
+        val events = h.fail(FailureKind.Network, advancing = 180.0, fix = FixSpec(0.0, 0.02))  // 180 s apart
+        assertEquals(EtaSource.GPS_PACE, (events.last() as TrackerEvent.EtaEstimated).source)
     }
 
     @Test
@@ -130,9 +139,9 @@ class JourneyMonitorOutageTest {
         val h = MonitorHarness(coordinate = farDestination)
         h.start(happy())
         h.poll(happy(), advancing = 45.0, fix = FixSpec(0.0, 0.0))
-        val events = h.fail(FailureKind.Network, advancing = 300.0, fix = FixSpec(0.0, 0.02))  // the first fix is now 300s old
+        val events = h.fail(FailureKind.Network, advancing = 600.0, fix = FixSpec(0.0, 0.02))  // the first fix is now 600s old
 
-        assertEquals(estimated("08:52:00", EtaSource.LAST_KNOWN_TRAJECTORY, 300.0, false), events.last())
+        assertEquals(estimated("08:52:00", EtaSource.LAST_KNOWN_TRAJECTORY, 600.0, false), events.last())
     }
 
     @Test

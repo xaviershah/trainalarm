@@ -6,7 +6,9 @@ final class SessionModelNearestTests: XCTestCase {
     final class FakeLocationControl: LocationControl {
         private(set) var started = 0
         private(set) var stopped = 0
+        private(set) var journeyStarted = 0
         func start() { started += 1 }
+        func startJourneyTracking() { journeyStarted += 1 }
         func stop() { stopped += 1 }
     }
 
@@ -109,7 +111,8 @@ final class SessionModelNearestTests: XCTestCase {
         h.model.setLead(15)
         await h.model.start()
         await h.clock.waitForSleepCount(1)
-        XCTAssertEqual(h.control.started, 1)
+        XCTAssertEqual(h.control.journeyStarted, 1)
+        XCTAssertEqual(h.control.started, 0, "a journey uses startJourneyTracking, not the plain lookup start")
         await h.model.imOff()
         XCTAssertEqual(h.control.stopped, 1)
     }

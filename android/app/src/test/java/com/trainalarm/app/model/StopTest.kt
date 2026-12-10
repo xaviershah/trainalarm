@@ -26,6 +26,20 @@ class StopTest {
     }
 
     @Test
+    fun bestDeparture_prefersLiveEstimateOverSchedule() {
+        val scheduled = Instant.parse("2026-09-13T08:00:00Z")
+        val estimated = Instant.parse("2026-09-13T08:07:00Z")
+        assertEquals(estimated, Stop(reading, null, scheduled, null, estimated).bestDeparture)
+    }
+
+    @Test
+    fun bestDeparture_fallsBackToScheduleThenNull() {
+        val scheduled = Instant.parse("2026-09-13T08:00:00Z")
+        assertEquals(scheduled, Stop(reading, null, scheduled, null, null).bestDeparture)
+        assertNull(Stop(reading, scheduled, null, null, null).bestDeparture)
+    }
+
+    @Test
     fun isCancelled_isFalseByDefault() {
         val stop = Stop(reading, null, null, null, null)
         assertFalse(stop.isArrivalCancelled)

@@ -10,9 +10,12 @@ struct JourneyMonitor {
 
     /// Builds the first step from the selection-time snapshot, so the timetable-based fallback
     /// alarm is scheduled before any poll has happened.
-    func start(snapshot: Service, now: Date) -> MonitorStep {
+    /// `resumedFire` is the alarm time an earlier run already armed: seeding it as the scheduled fire
+    /// means an unchanged ETA schedules nothing and a shifted one reschedules by the usual threshold.
+    func start(snapshot: Service, now: Date, resumedFire: Date? = nil) -> MonitorStep {
         var state = MonitorState()
         state.startedAt = now
+        state.scheduledFire = resumedFire
         return observeService(snapshot, now: now, state: state)
     }
 
@@ -21,7 +24,7 @@ struct JourneyMonitor {
         var state = state
         if let fix = observation.fix {
             state.fixes = (state.fixes + [fix]).filter {
-                observation.now.timeIntervalSince($0.timestamp) <= config.maxFixAge
+                observation.now.timeIntervalSince($0.timestamp) <= config.monitorMaxFixAge
             }
         }
         switch observation.result {
@@ -208,7 +211,7 @@ struct JourneyMonitor {
     private func gpsEta(now: Date, state: MonitorState) -> Date? {
         guard let destination = plan.destinationCoordinate else { return nil }
         let usable = state.fixes.filter {
-            now.timeIntervalSince($0.timestamp) <= config.maxFixAge && $0.accuracy <= config.maxFixAccuracy
+            now.timeIntervalSince($0.timestamp) <= config.monitorMaxFixAge && $0.accuracy <= config.maxFixAccuracy
         }
         guard usable.count >= 2,
               let oldest = usable.min(by: { $0.timestamp < $1.timestamp }),

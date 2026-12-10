@@ -15,15 +15,21 @@ import kotlinx.coroutines.delay
  */
 enum class Scenario(val argument: String) {
     HOME("home"), BOARD("board"), CONFIRM("confirm"), TRACKING("tracking"),
-    TRACKING_LATE("tracking-late"), CANCELLED("cancelled"), DROPPED("dropped"),
+    TRACKING_LATE("tracking-late"), TRACKING_AT_STOP("tracking-at-stop"), TRACKING_LONG("tracking-long"), CANCELLED("cancelled"), DROPPED("dropped"),
     FEED_LOST("feed-lost"), ALARM_NOT_SET("alarm-not-set"), RINGING("ringing"),
     ENDED("ended"), SETTINGS("settings");
 
     val opensSettings: Boolean get() = this == SETTINGS
 
-    /** The screens with a route strip show a train that has already left, so the marker is part-way along. */
+    /** The screens with a route timeline show a train that has already left, so the marker is part-way along. */
     val trainIsUnderway: Boolean
-        get() = this in setOf(TRACKING, TRACKING_LATE, CANCELLED, DROPPED, FEED_LOST, ALARM_NOT_SET)
+        get() = this in setOf(TRACKING, TRACKING_LATE, TRACKING_AT_STOP, TRACKING_LONG, CANCELLED, DROPPED, FEED_LOST, ALARM_NOT_SET)
+
+    /** The first train is sitting at its first intermediate stop (an at-stop row on the timeline). */
+    val trainIsAtStop: Boolean get() = this == TRACKING_AT_STOP
+
+    /** The first train runs the long route, so the timeline collapses. */
+    val usesLongRoute: Boolean get() = this == TRACKING_LONG
 
     /** Drives the model from its empty state to this scenario, using the demo trains from KGX to EDB. */
     suspend fun apply(model: SessionModel, settings: SettingsStore, directory: StationDirectory, now: Instant) {

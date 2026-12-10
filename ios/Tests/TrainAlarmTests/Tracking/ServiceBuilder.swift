@@ -23,14 +23,16 @@ enum ServiceBuilder {
         isArrivalCancelled: Bool = false,
         isDepartureCancelled: Bool = false,
         displayAs: StopDisplay? = nil,
-        hasArrived: Bool = false
+        hasArrived: Bool = false,
+        scheduledDeparture: String? = nil,
+        estimatedDeparture: String? = nil
     ) -> Stop {
         Stop(
             station: station(id),
             scheduledArrival: scheduledArrival.map(time),
-            scheduledDeparture: nil,
+            scheduledDeparture: scheduledDeparture.map(time),
             estimatedArrival: estimatedArrival.map(time),
-            estimatedDeparture: nil,
+            estimatedDeparture: estimatedDeparture.map(time),
             isArrivalCancelled: isArrivalCancelled,
             isDepartureCancelled: isDepartureCancelled,
             displayAs: displayAs,

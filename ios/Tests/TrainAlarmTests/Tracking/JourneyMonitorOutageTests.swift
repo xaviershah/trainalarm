@@ -87,19 +87,28 @@ final class JourneyMonitorOutageTests: XCTestCase {
         h.poll(happy(), advancing: 45, fix: FixSpec(latitude: 0, longitude: 0.0))
         h.poll(happy(), advancing: 45, fix: FixSpec(latitude: 0, longitude: 0.02))  // two fresh fixes: GPS would apply
         // No new fix arrives, so the insertion-time prune never runs; only gpsEta's own age filter
-        // can drop the now 245s and 200s old fixes (the limit is 135s).
-        let events = h.fail(.network, advancing: 200, fix: nil)
+        // can drop the now 645s and 600s old fixes (the limit is 540s).
+        let events = h.fail(.network, advancing: 600, fix: nil)
 
-        XCTAssertEqual(events.last, .etaEstimated(eta: t("08:52:00"), source: .lastKnownTrajectory, staleness: 200, rescheduled: false))
+        XCTAssertEqual(events.last, .etaEstimated(eta: t("08:52:00"), source: .lastKnownTrajectory, staleness: 600, rescheduled: false))
+    }
+
+    func testTwoFixesOneSlowCadenceApartBothSurviveInTheMonitor() {
+        let h = MonitorHarness(coordinate: farDestination)
+        h.start(happy())
+        h.poll(happy(), advancing: 45, fix: FixSpec(latitude: 0, longitude: 0.0))
+        let events = h.fail(.network, advancing: 180, fix: FixSpec(latitude: 0, longitude: 0.02))  // 180 s apart
+        guard case .etaEstimated(_, let source, _, _) = events.last else { return XCTFail("expected etaEstimated, got \(events)") }
+        XCTAssertEqual(source, .gpsPace)
     }
 
     func testStaleFixesAreIgnored() {
         let h = MonitorHarness(coordinate: farDestination)
         h.start(happy())
         h.poll(happy(), advancing: 45, fix: FixSpec(latitude: 0, longitude: 0.0))
-        let events = h.fail(.network, advancing: 300, fix: FixSpec(latitude: 0, longitude: 0.02))  // the first fix is now 300s old
+        let events = h.fail(.network, advancing: 600, fix: FixSpec(latitude: 0, longitude: 0.02))  // the first fix is now 600s old
 
-        XCTAssertEqual(events.last, .etaEstimated(eta: t("08:52:00"), source: .lastKnownTrajectory, staleness: 300, rescheduled: false))
+        XCTAssertEqual(events.last, .etaEstimated(eta: t("08:52:00"), source: .lastKnownTrajectory, staleness: 600, rescheduled: false))
     }
 
     func testAStationaryTrainBelowMinimumPaceHoldsTheLastEta() {

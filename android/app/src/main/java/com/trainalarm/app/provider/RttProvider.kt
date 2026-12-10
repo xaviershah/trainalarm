@@ -37,10 +37,12 @@ data class RttResponseInfo(val path: String, val status: Int, val headers: Map<S
  * distributable client app; fine for the developer's own devices.
  */
 class RttProvider(
-    private val tokens: AccessTokenSource,
+    /** null = no-auth mode (a proxy holds the RTT token): no Authorization header, no exchange, no 401 retry. */
+    private val tokens: AccessTokenSource?,
     private val transport: HttpTransport = HttpUrlConnectionTransport(),
     private val onResponse: ((RttResponseInfo) -> Unit)? = null,
-    private val onNote: ((String) -> Unit)? = null
+    private val onNote: ((String) -> Unit)? = null,
+    baseUrl: String = DEFAULT_BASE_URL
 ) : TrainDataProvider {
 
     /** A fixed bearer token that is never refreshed. */
@@ -48,10 +50,24 @@ class RttProvider(
         accessToken: String,
         transport: HttpTransport = HttpUrlConnectionTransport(),
         onResponse: ((RttResponseInfo) -> Unit)? = null,
-        onNote: ((String) -> Unit)? = null
-    ) : this(StaticAccessToken(accessToken), transport, onResponse, onNote)
+        onNote: ((String) -> Unit)? = null,
+        baseUrl: String = DEFAULT_BASE_URL
+    ) : this(StaticAccessToken(accessToken), transport, onResponse, onNote, baseUrl)
 
-    private val baseUrl = "https://data.rtt.io"
+    /** Drops any query, fragment and trailing slash so appended paths never produce `//` or inherit a query. */
+    private val baseUrl: String = baseUrl.substringBefore('#').substringBefore('?').trimEnd('/')
+
+    companion object {
+        const val DEFAULT_BASE_URL = "https://data.rtt.io"
+
+        /** No-auth mode for a proxy: requests go to [proxyBaseUrl] with no Authorization header. */
+        fun proxy(
+            proxyBaseUrl: String,
+            transport: HttpTransport = HttpUrlConnectionTransport(),
+            onResponse: ((RttResponseInfo) -> Unit)? = null,
+            onNote: ((String) -> Unit)? = null
+        ): RttProvider = RttProvider(null, transport, onResponse, onNote, proxyBaseUrl)
+    }
 
     override suspend fun searchStations(query: String): List<Station> {
         // RTT's API is location-code based (CRS/TIPLOC), not a free-text
@@ -105,6 +121,7 @@ class RttProvider(
 
     private suspend fun getJson(path: String, query: Map<String, String>): JSONObject? {
         val qs = query.entries.joinToString("&") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" }
+        if (tokens == null) return decode(send(path, qs, null))
         var token = tokens.token()
         var result = send(path, qs, token)
         if (result.status == 401 && tokens.invalidate(token)) {
@@ -115,9 +132,12 @@ class RttProvider(
     }
 
     /** One HTTP round trip. Only IOException is caught, so CancellationException propagates unchanged. */
-    private suspend fun send(path: String, qs: String, token: String): HttpResult {
+    private suspend fun send(path: String, qs: String, token: String?): HttpResult {
         val result = try {
-            transport.get("$baseUrl$path?$qs", mapOf("Authorization" to "Bearer $token", "Accept" to "application/json"))
+            transport.get("$baseUrl$path?$qs", buildMap {
+                if (token != null) put("Authorization", "Bearer $token")
+                put("Accept", "application/json")
+            })
         } catch (e: IOException) {
             throw ProviderError.Network(e.message ?: "I/O failure", e)
         }
@@ -128,6 +148,7 @@ class RttProvider(
     /** Returns null for HTTP 204. */
     private fun decode(result: HttpResult): JSONObject? {
         if (result.status == 204) return null
+        if (result.status == 429) throw ProviderError.RateLimited(RetryAfter.parse(result.headers))
         if (result.status !in 200..299) throw ProviderError.Http(result.status)
         if (result.body.isBlank()) throw ProviderError.Malformed("empty response body")
         return try { JSONObject(result.body) } catch (e: JSONException) {

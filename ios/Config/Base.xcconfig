@@ -1,3 +1,7 @@
 // Optional, gitignored. Copy Secrets.xcconfig.example to Secrets.xcconfig and add your token.
 // #include? means a missing file is not an error, so CI and fresh checkouts still build.
 #include? "Secrets.xcconfig"
+
+// Debug: optional proxy URL, used when there is no RTT token (a token wins over this; the -trainalarm-proxy-url launch argument wins over both).
+RTT_PROXY_BASE_URL =
+#include? "Proxy.xcconfig"

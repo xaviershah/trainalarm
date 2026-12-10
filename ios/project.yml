@@ -5,6 +5,7 @@ options:
     iOS: "26.0"
 configFiles:
   Debug: Config/Base.xcconfig
+  Release: Config/Release.xcconfig
 targets:
   TrainAlarm:
     type: application
@@ -23,6 +24,7 @@ targets:
       properties:
         UILaunchScreen: {}
         RTTAccessToken: "$(RTT_ACCESS_TOKEN)"
+        RTTProxyBaseURL: "$(RTT_PROXY_BASE_URL)"
         NSLocationWhenInUseUsageDescription: "TrainAlarm needs your location to track your progress along the train route and know when to wake you."
         NSLocationAlwaysAndWhenInUseUsageDescription: "TrainAlarm needs background location access so it can keep tracking your journey and wake you before your stop, even while your phone is locked."
         NSAlarmKitUsageDescription: "TrainAlarm sounds an alarm before your stop, even when your phone is silent or locked."

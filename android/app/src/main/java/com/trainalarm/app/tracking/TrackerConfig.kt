@@ -18,7 +18,12 @@ data class TrackerConfig(
     /** Fixes less accurate than this many metres are ignored. */
     val maxFixAccuracy: Double = 200.0,
     /** How long after the ETA the tracker waits for an arrival before ending anyway. */
-    val arrivalGrace: Double = 600.0
+    val arrivalGrace: Double = 600.0,
+    /**
+     * The monitor's fix window: 3 x the slowest (180 s) cadence, so two fixes one slow tick apart
+     * both survive. Only [JourneyMonitor] reads it; [maxFixAge] stays tied to the base interval.
+     */
+    val monitorMaxFixAge: Double = 540.0
 ) {
     /** Fixes older than this are ignored. */
     val maxFixAge: Double get() = maxFixAgePolls * pollInterval

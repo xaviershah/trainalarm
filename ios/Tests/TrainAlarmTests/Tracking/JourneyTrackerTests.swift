@@ -68,6 +68,78 @@ final class JourneyTrackerTests: XCTestCase {
                    location: location, events: EventCollector(tracker.events))
     }
 
+    // MARK: Cadence and 429 backoff
+
+    /// Ticks the clock by each wait the tracker asked for, until `count` sleeps have started.
+    private func drive(_ rig: Rig, toSleep count: Int) async {
+        var done = 1
+        await rig.clock.waitForSleepCount(1)
+        while done < count {
+            rig.clock.tick(advancing: rig.clock.sleepDurations[done - 1])
+            done += 1
+            await rig.clock.waitForSleepCount(done)
+        }
+    }
+
+    private func limited(_ retryAfter: TimeInterval? = nil) -> Result<Service, Error> {
+        .failure(ProviderError.rateLimited(retryAfter: retryAfter))
+    }
+
+    func testBackoffDoublesPerConsecutive429CapsAndResetsToTheCadenceOnSuccess() async {
+        let rig = makeRig([limited(), limited(), limited(), limited(), .success(happy())])
+        await rig.tracker.start()
+        await drive(rig, toSleep: 6)
+        // 42 min to fire: cadence 90 s. 429s wait 90, 180, 360, 600 (cap); the success returns to 90.
+        XCTAssertEqual(rig.clock.sleepDurations, [90, 90, 180, 360, 600, 90])
+        await rig.tracker.stop()
+    }
+
+    func testRetryAfterLongerThanTheBackoffIsHonouredUpToNineHundred() async {
+        let rig = makeRig([limited(900), limited(30), .success(happy())])
+        await rig.tracker.start()
+        await drive(rig, toSleep: 4)
+        // First 429: max(900, 90). Second: max(30, 180). Then the cadence again.
+        XCTAssertEqual(rig.clock.sleepDurations.prefix(4), [90, 900, 180, 90])
+        await rig.tracker.stop()
+    }
+
+    func testA429DoesNotRescheduleTheAlarm() async {
+        let rig = makeRig([limited(), limited()])
+        await rig.tracker.start()
+        await drive(rig, toSleep: 3)
+        XCTAssertEqual(rig.scheduler.scheduled, [t("08:42:00")])
+        XCTAssertEqual(rig.scheduler.cancelCount, 0)
+        await rig.tracker.stop()
+    }
+
+    func testAnHttp429AlsoBacksOff() async {
+        let rig = makeRig([.failure(ProviderError.http(429)), .failure(ProviderError.http(429))])
+        await rig.tracker.start()
+        await drive(rig, toSleep: 3)
+        XCTAssertEqual(rig.clock.sleepDurations, [90, 90, 180])
+        await rig.tracker.stop()
+    }
+
+    func testOtherFailuresDoNotBackOff() async {
+        let rig = makeRig([.failure(ProviderError.http(503)), .failure(ProviderError.http(503))])
+        await rig.tracker.start()
+        await drive(rig, toSleep: 3)
+        XCTAssertEqual(rig.clock.sleepDurations, [90, 90, 90])
+        await rig.tracker.stop()
+    }
+
+    func testTheWaitShrinksToTheBaseAsTheAlarmApproaches() async {
+        let rig = makeRig([.success(happy())])
+        await rig.tracker.start()
+        await rig.clock.waitForSleepCount(1)
+        rig.clock.tick(advancing: 1300)  // 08:21:40 -> 20 min 20 s to fire: still 90 s
+        await rig.clock.waitForSleepCount(2)
+        rig.clock.tick(advancing: 90)    // 08:23:10 -> under 20 min: base
+        await rig.clock.waitForSleepCount(3)
+        XCTAssertEqual(rig.clock.sleepDurations, [90, 90, 45])
+        await rig.tracker.stop()
+    }
+
     // MARK: Wiring through the real loop
 
     func testStartSchedulesTheTimetableAlarmBeforeAnyPoll() async {
@@ -101,6 +173,19 @@ final class JourneyTrackerTests: XCTestCase {
         await rig.tracker.stop()
         await rig.events.waitUntilFinished()
         XCTAssertEqual(rig.events.events.count, 2)  // same ETA again: nothing new
+    }
+
+    func testRateLimitedBecomesAnHttp429FeedLoss() async {
+        let rig = makeRig([.failure(ProviderError.rateLimited(retryAfter: 30))])
+        await rig.tracker.start()
+        await rig.clock.waitForSleepCount(1)
+
+        rig.clock.tick(advancing: 45)
+        await rig.clock.waitForSleepCount(2)
+        await rig.events.waitForCount(3)
+
+        XCTAssertEqual(rig.events.events.dropFirst().first, .feedLost(lastGoodAt: nil, kind: .http(429)))
+        await rig.tracker.stop()
     }
 
     func testAProviderErrorBecomesAFailedPollWithItsKind() async {

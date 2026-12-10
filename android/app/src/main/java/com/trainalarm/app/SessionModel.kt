@@ -12,8 +12,11 @@ import com.trainalarm.app.provider.StationDirectory
 import com.trainalarm.app.provider.TrainDataProvider
 import com.trainalarm.app.provider.hasCoordinate
 import com.trainalarm.app.provider.nearest
+import com.trainalarm.app.tracking.ActiveJourneyRecord
+import com.trainalarm.app.tracking.ActiveJourneyStoring
 import com.trainalarm.app.tracking.Coordinate
 import com.trainalarm.app.tracking.FailureKind
+import com.trainalarm.app.tracking.InMemoryActiveJourneyStore
 import com.trainalarm.app.tracking.JourneyTracker
 import com.trainalarm.app.tracking.LocationSource
 import com.trainalarm.app.tracking.TrackerClock
@@ -43,7 +46,13 @@ class SessionModel(
     private val onAlarmError: (String, Throwable) -> Unit = { _, _ -> },
     private val locationControl: LocationControl? = null,
     /** Sees every tracker event before the phase guard (the field log). */
-    private val onTrackerEvent: ((TrackerEvent) -> Unit)? = null
+    private val onTrackerEvent: ((TrackerEvent) -> Unit)? = null,
+    /** The record that lets a killed app resume the journey. In memory unless the real app passes the real store. */
+    private val activeJourneys: ActiveJourneyStoring = InMemoryActiveJourneyStore(),
+    /** Null where there is no battery row (the demo). */
+    private val battery: BatteryOptimisation? = null,
+    /** Keeps the app alive while tracking (the foreground service in the real app). A no-op by default. */
+    private val backgroundHost: BackgroundHost = NoBackgroundHost
 ) {
     var phase: SessionPhase by mutableStateOf(SessionPhase.Selecting)
         private set
@@ -63,6 +72,13 @@ class SessionModel(
         private set
     var display: TrackingDisplay by mutableStateOf(TrackingDisplay())
         private set
+    /** The tracked train's stops, kept live by the tracker's own polls (no extra requests). Both screens read this. */
+    var liveStops: List<Stop> by mutableStateOf(emptyList())
+        private set
+
+    /** True while the latest refresh could not be drawn as a route (the destination dropped out): [liveStops] keeps the last good list. */
+    var routeChanged: Boolean by mutableStateOf(false)
+        private set
     var isFindingNearest: Boolean by mutableStateOf(false)
         private set
     var nearestFailure: NearestFailure? by mutableStateOf(null)
@@ -75,7 +91,19 @@ class SessionModel(
 
     /** Bumped whenever the picked stations change, the user goes back, or a newer choose starts. */
     private var chooseGeneration = 0
+
+    /** Bumped by `start`, `returnHome` and `resumeIfNeeded`; a resume fetch from before drops its result. */
+    private var resumeGeneration = 0
+
+    /** True while `resumeIfNeeded` is fetching; picking, choosing and starting are ignored meanwhile. */
+    var isResuming: Boolean by mutableStateOf(false)
+        private set
     private var tracker: JourneyTracker? = null
+
+    /** Bumped by `beginTracking`, `imOff`, `returnHome` and arrival; a refresh carrying an older token is dropped. */
+    var trackerGeneration = 0
+        private set
+    private var trackedServiceId: String? = null
     private var eventJob: Job? = null
 
     // Picking
@@ -89,7 +117,7 @@ class SessionModel(
             return f != null && t != null && f.id != t.id
         }
 
-    private val isEditable: Boolean get() = phase == SessionPhase.Selecting || phase == SessionPhase.Confirming
+    private val isEditable: Boolean get() = (phase == SessionPhase.Selecting || phase == SessionPhase.Confirming) && !isResuming
 
     fun selectFrom(station: Station?) { if (isEditable) { nearestGeneration += 1; from = station; resetBoard() } }
     fun selectTo(station: Station?) { if (isEditable) { to = station; resetBoard() } }
@@ -124,6 +152,8 @@ class SessionModel(
         } catch (e: CancellationException) {
             if (generation == boardGeneration) board = BoardState.Idle
             throw e
+        } catch (e: ProviderError.RateLimited) {
+            BoardState.RateLimited
         } catch (e: ProviderError.Http) {
             if (e.code == 429) BoardState.RateLimited else BoardState.Failed(describe(e))
         } catch (e: ProviderError) {
@@ -136,7 +166,7 @@ class SessionModel(
 
     /** Fetches the tapped train's full stops once, to find the arrival at the destination. */
     suspend fun choose(service: Service) {
-        if (phase != SessionPhase.Selecting) return
+        if (phase != SessionPhase.Selecting || isResuming) return
         val f = from ?: return
         val t = to ?: return
         chooseGeneration += 1
@@ -186,7 +216,7 @@ class SessionModel(
     /** Bumped by `selectFrom`, `start` and `returnHome`; a nearest lookup from before drops its result. */
     private var nearestGeneration = 0
 
-    val canStart: Boolean get() = phase == SessionPhase.Confirming && alarmAt != null && !isStarting
+    val canStart: Boolean get() = phase == SessionPhase.Confirming && alarmAt != null && !isStarting && !isResuming
 
     // Starting and ending
 
@@ -195,6 +225,7 @@ class SessionModel(
         endEventCollection()   // no collector from an earlier session may outlive into this one
         isStarting = true
         nearestGeneration += 1
+        resumeGeneration += 1
         try { begin() } finally { isStarting = false }
     }
 
@@ -217,6 +248,18 @@ class SessionModel(
         }
         permissionWarnings = warnings
         if (permissions.status(PermissionKind.LOCATION) == PermissionStatus.GRANTED) locationControl?.start()
+        beginTracking(c.service, f, t, lead, alarmAt, warnings.contains(PermissionKind.LOCATION), resumedFire = null)
+        settings.setDefaultLeadMinutes(lead)
+        tracker?.start(scope)
+    }
+
+    /**
+     * Builds the tracker and shows the tracking screen; shared by `start()` and `resumeIfNeeded()`.
+     * The caller starts the tracker. [resumedFire] is the alarm time an earlier run already armed.
+     */
+    private fun beginTracking(
+        service: Service, f: Station, t: Station, lead: Int, alarmAt: Instant?, locationOff: Boolean, resumedFire: Instant?
+    ) {
         val config = TrackerConfig(leadTime = lead * 60.0, pollInterval = POLL_INTERVAL_SECONDS)
         trackerConfig = config
         val plan = TrackerPlan(
@@ -225,37 +268,143 @@ class SessionModel(
             destinationCoordinate = if (t.hasCoordinate) Coordinate(t.latitude, t.longitude) else null,
             config = config
         )
+        trackerGeneration += 1
+        val token = trackerGeneration
+        trackedServiceId = service.id
+        liveStops = service.journey.stops
+        routeChanged = false
+        // The wrapper runs inside the tracker's coroutine, which is on the model's scope (Main in the app).
+        val stopsProvider = StopsReportingProvider(provider, service.id) { serviceRefreshed(it, token) }
         val newTracker = JourneyTracker(
-            plan, c.service, provider, location, ReportingScheduler(scheduler) { alarmScheduled(it) }, clock, onAlarmError
+            plan, service, stopsProvider, location, ReportingScheduler(scheduler) { alarmScheduled(it) }, clock, onAlarmError, resumedFire
         )
         tracker = newTracker
-        settings.setDefaultLeadMinutes(lead)
-        val destination = destinationStop(c.service, f.id, t.id)
+        val destination = destinationStop(service, f.id, t.id)
         display = TrackingDisplay(
             eta = destination?.bestArrival,
             scheduledArrival = destination?.scheduledArrival,
             alarmAt = alarmAt,
-            locationOff = warnings.contains(PermissionKind.LOCATION)
+            locationOff = locationOff
         )
         testAlarm = TestAlarmState.Idle
         phase = SessionPhase.Tracking
         eventJob = scope.launch { newTracker.events.collect { handle(it) } }
-        newTracker.start(scope)
+        // Only with location allowed: a location foreground service started without it throws on Android 14+.
+        if (!locationOff) {
+            lastBackgroundText = backgroundText()
+            lastBackgroundText?.let { backgroundHost.start(it) }
+        }
+    }
+
+    private var lastBackgroundText: String? = null
+
+    private fun backgroundText(): String? {
+        val destination = to?.name ?: return null
+        val alarm = display.alarmAt?.let { TimeText.clock(it).plain } ?: return "TrainAlarm is tracking your journey to $destination"
+        return "TrainAlarm is tracking your journey to $destination, alarm at $alarm"
+    }
+
+    /** Tells the host the new text, only while it runs and only when the text changed. */
+    private fun refreshBackground() {
+        val previous = lastBackgroundText ?: return
+        val text = backgroundText() ?: return
+        if (text == previous) return
+        lastBackgroundText = text
+        backgroundHost.update(text)
+    }
+
+    private fun stopBackground() {
+        lastBackgroundText = null
+        backgroundHost.stop()
+    }
+
+    // Resuming
+
+    /**
+     * Picks a journey up again after the app was killed (spec "Resume"). Does nothing unless the home screen
+     * is showing. Never prompts for anything; failures keep the record and stay home.
+     */
+    suspend fun resumeIfNeeded() {
+        if (phase != SessionPhase.Selecting || isResuming) return
+        val record = activeJourneys.load()
+        if (record == null) { locationControl?.stop(); stopBackground(); return }
+        val now = clock.now()
+        val expiry = (record.eta ?: record.alarmAt).plusSeconds(RESUME_EXPIRY_SECONDS)
+        if (now.isAfter(expiry) || !record.alarmAt.isAfter(now)) {
+            activeJourneys.clear()      // expired, or the OS already delivered the alarm: never ring twice
+            locationControl?.stop()
+            stopBackground()
+            return
+        }
+        resumeGeneration += 1
+        val generation = resumeGeneration
+        isResuming = true
+        try {
+            val details = try {
+                provider.serviceDetails(record.serviceId, now.atZone(TimeText.london).toLocalDate())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                stopBackground()
+                return   // any other failure keeps the record and stays home (spec rule 4); never crash the launch
+            }
+            if (generation != resumeGeneration || phase != SessionPhase.Selecting) return
+            val f = directory.station(record.boardingId)
+            val t = directory.station(record.destinationId)
+            if (f == null || t == null) { stopBackground(); return }
+            endEventCollection()
+            val locationGranted = permissions.status(PermissionKind.LOCATION) == PermissionStatus.GRANTED
+            if (locationGranted) locationControl?.start()
+            from = f
+            to = t
+            confirm = ConfirmState(details, arrival(details, f.id, t.id), record.leadMinutes)
+            beginTracking(details, f, t, record.leadMinutes, record.alarmAt, !locationGranted, resumedFire = record.alarmAt)
+            tracker?.start(scope)
+        } finally {
+            isResuming = false
+        }
     }
 
     /** Stops the tracker, cancels the alarm and ends the session. */
     suspend fun imOff() {
         endEventCollection()
-        tracker?.stop()
-        tracker = null
-        locationControl?.stop()
-        phase = SessionPhase.Ended(EndReason.IM_OFF)
+        trackerGeneration += 1   // a poll still in flight must not touch the stops after this
+        activeJourneys.clear()   // first, so nothing below (not even a throwing stop) can leave a record behind
+        resumeGeneration += 1    // an in-flight resume must not start a tracker after this
+        val current = tracker
+        try {
+            if (current != null) {
+                current.stop()
+            } else {
+                // No tracker (e.g. "I'm off" after a process restart): its stop() would have cancelled the alarm, so do it here.
+                try { scheduler.cancel() } catch (e: CancellationException) { throw e } catch (e: Exception) { onAlarmError("cancel", e) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onAlarmError("stop", e)
+        } finally {
+            // Whatever the stop did, the session still ends cleanly.
+            tracker = null
+            locationControl?.stop()
+            stopBackground()
+            end(EndReason.IM_OFF)
+        }
+    }
+
+    /** Every route to `Ended` goes through here, so the saved journey can never outlive the session. */
+    private fun end(reason: EndReason) {
+        trackerGeneration += 1
+        activeJourneys.clear()
+        stopBackground()
+        phase = SessionPhase.Ended(reason)
     }
 
     /** Back to the empty picker after the session has ended. */
     fun returnHome() {
         endEventCollection()
         nearestGeneration += 1
+        resumeGeneration += 1
         boardGeneration += 1
         chooseGeneration += 1
         board = BoardState.Idle
@@ -264,6 +413,10 @@ class SessionModel(
         blockedPermission = null
         permissionWarnings = emptyList()
         display = TrackingDisplay()
+        trackerGeneration += 1
+        trackedServiceId = null
+        liveStops = emptyList()
+        routeChanged = false
         phase = SessionPhase.Selecting
     }
 
@@ -324,9 +477,12 @@ class SessionModel(
         onTrackerEvent?.invoke(event)
         if (phase != SessionPhase.Tracking && phase != SessionPhase.Ringing) return
         when (event) {
-            is TrackerEvent.EtaChanged -> display = display.copy(
-                eta = event.newEta, alarmAt = event.fireAt, isEstimated = false, estimateSource = null, alarmNotSet = false
-            )
+            is TrackerEvent.EtaChanged -> {
+                display = display.copy(
+                    eta = event.newEta, alarmAt = event.fireAt, isEstimated = false, estimateSource = null, alarmNotSet = false
+                )
+                refreshBackground()
+            }
             is TrackerEvent.EtaEstimated -> display = display.copy(
                 eta = event.eta, isEstimated = true, estimateSource = event.source
             )
@@ -350,7 +506,7 @@ class SessionModel(
                 tracker?.stop()
                 tracker = null
                 locationControl?.stop()
-                phase = SessionPhase.Ended(EndReason.ARRIVED)
+                end(EndReason.ARRIVED)
                 endEventCollection()   // last: this runs inside the collector, so the end-of-session work above must finish first
             }
         }
@@ -374,6 +530,32 @@ class SessionModel(
     private fun alarmScheduled(fireAt: Instant) {
         if (phase != SessionPhase.Tracking && phase != SessionPhase.Ringing) return
         display = display.copy(alarmAt = fireAt, alarmNotSet = false)
+        refreshBackground()
+        val c = confirm
+        val f = from
+        val t = to
+        val lead = c?.leadMinutes
+        if (c != null && f != null && t != null && lead != null) {
+            activeJourneys.save(ActiveJourneyRecord(c.service.id, f.id, t.id, lead, fireAt, display.eta))
+        }
+    }
+
+    /**
+     * A poll for the tracked train succeeded. Ignored for a stale token, another service, or a session that is not running.
+     * Unchanged stops are not assigned (no republish); stops that would not draw as a route keep the last good list.
+     */
+    fun serviceRefreshed(service: Service, token: Int) {
+        if (token != trackerGeneration || service.id != trackedServiceId) return
+        if (phase != SessionPhase.Tracking && phase != SessionPhase.Ringing) return
+        val f = from ?: return
+        val t = to ?: return
+        val stops = service.journey.stops
+        if (RouteTimeline.make(stops, f.id, t.id, clock.now()) == null) {
+            if (!routeChanged) routeChanged = true
+            return
+        }
+        if (routeChanged) routeChanged = false
+        if (stops != liveStops) liveStops = stops
     }
 
     /** Passes every call through and reports each success to the model. */
@@ -395,12 +577,17 @@ class SessionModel(
         private set
 
     /** Every permission this platform asks for: the required ones first. */
-    val settingsPermissionKinds: List<PermissionKind> get() = permissions.requiredKinds + permissions.optionalKinds
+    val settingsPermissionKinds: List<PermissionKind> get() = permissions.requiredKinds + permissions.optionalKinds + permissions.settingsOnlyKinds
 
     fun permissionStatus(kind: PermissionKind): PermissionStatus =
         permissionRevision.let { permissions.status(kind) }   // reading the revision re-renders a screen after a refresh
 
     fun refreshPermissions() { permissionRevision += 1 }
+
+    /** True when the OS lets the app run unrestricted in the background; null when there is no battery row. */
+    val batteryUnrestricted: Boolean? get() = permissionRevision.let { battery?.isIgnoringOptimisations() }
+
+    fun openBatterySettings(): Boolean = battery?.openSettings() ?: false
 
     suspend fun requestPermission(kind: PermissionKind) {
         permissions.request(kind)
@@ -436,6 +623,9 @@ class SessionModel(
         const val FIX_WAIT_INTERVAL_SECONDS = 0.5
         const val BOARD_COOLDOWN_SECONDS = 20L
 
+        /** A saved journey is dropped this long after the train was due. */
+        const val RESUME_EXPIRY_SECONDS = 3600L
+
         /** Polling every 45 s would use about 80 of RTT's 100 requests an hour. Stopgap until a proxy exists. */
         const val POLL_INTERVAL_SECONDS = 60.0
 
@@ -453,6 +643,7 @@ class SessionModel(
         private fun describe(error: ProviderError): String = when (error) {
             is ProviderError.Network -> "Can't reach the train data. Check your connection and try again."
             is ProviderError.Http -> "The train data service returned an error (${error.code}). Try again in a moment."
+            is ProviderError.RateLimited -> "The train data service returned an error (429). Try again in a moment."
             is ProviderError.Malformed -> "The train data was not in the expected form."
             is ProviderError.NotImplemented -> "Something went wrong loading trains. Try again."
         }

@@ -61,4 +61,12 @@ class TrackingCardsTest {
         )[1]   // [0] is the Location is off card
         assertEquals("Using the timetable only. Last good update 09:00.", card.detail)
     }
+
+    @Test fun footerWithLocationAllowedDoesNotOverclaim() = assertEquals(
+        "Your alarm is set either way. Live updates should continue if you leave the app.", TrackingCards.footer(locationOff = false)
+    )
+
+    @Test fun footerWithLocationOffSaysUpdatesPause() = assertEquals(
+        "Location is off, so live updates pause when you leave the app. Your alarm is still set.", TrackingCards.footer(locationOff = true)
+    )
 }

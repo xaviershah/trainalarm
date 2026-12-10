@@ -14,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.ZoneOffset
 
 /**
@@ -28,10 +29,15 @@ class JourneyTracker(
     private val locationSource: LocationSource,
     private val scheduler: AlarmScheduler,
     private val clock: TrackerClock,
-    private val onAlarmError: (String, Throwable) -> Unit = { _, _ -> }
+    private val onAlarmError: (String, Throwable) -> Unit = { _, _ -> },
+    /** The alarm time an earlier run already armed (a resumed journey); null for a fresh one. */
+    private val resumedFire: Instant? = null
 ) {
     private val monitor = JourneyMonitor(plan)
     private val pollInterval = plan.config.pollInterval
+    /** Consecutive rate-limited polls (429); the driver owns this, the monitor only sees the failure kind. */
+    private var consecutiveRateLimits = 0
+    private var retryAfter: Double? = null
     private val channel = Channel<TrackerEvent>(Channel.UNLIMITED)
 
     /** Events in the order they happened. Completes on arrival or [stop]. Collect it once. */
@@ -42,8 +48,8 @@ class JourneyTracker(
     private var stopped = false
 
     /**
-     * Schedules the timetable-based alarm from the snapshot, then polls every `pollInterval`
-     * until arrival or [stop]. The loop runs in [scope]. Does nothing after [stop].
+     * Schedules the timetable-based alarm from the snapshot, then polls on the [PollCadence] wait
+     * (slower when the alarm is far off, backed off after a 429) until arrival or [stop]. The loop runs in [scope]. Does nothing after [stop].
      */
     fun start(scope: CoroutineScope): Job {
         if (stopped) return Job().also { it.complete() }  // a stopped tracker is single-use
@@ -75,9 +81,9 @@ class JourneyTracker(
 
     private suspend fun run() {
         try {
-            apply(monitor.start(snapshot, clock.now()))
+            apply(monitor.start(snapshot, clock.now(), resumedFire))
             while (!state.finished) {
-                clock.sleep(pollInterval)  // a cancellation here ends the loop: not an outage
+                clock.sleep(nextWait())  // a cancellation here ends the loop: not an outage
                 tick()
             }
         } finally {
@@ -85,17 +91,44 @@ class JourneyTracker(
         }
     }
 
+    /** The cadence for this tick, or the rate-limit backoff after a 429. Never earlier than either. */
+    private fun nextWait(): Double {
+        val cadence = PollCadence.interval(pollInterval, state.scheduledFire, clock.now())
+        if (consecutiveRateLimits == 0) return cadence
+        return PollCadence.rateLimitedWait(cadence, consecutiveRateLimits, retryAfter)
+    }
+
+    private fun noteRateLimit(error: Throwable?) {
+        when {
+            error is ProviderError.RateLimited -> {
+                consecutiveRateLimits += 1
+                retryAfter = error.retryAfterSeconds?.toDouble()
+            }
+            error is ProviderError.Http && error.code == 429 -> {
+                consecutiveRateLimits += 1
+                retryAfter = null
+            }
+            else -> {
+                consecutiveRateLimits = 0
+                retryAfter = null
+            }
+        }
+    }
+
     private suspend fun tick() {
         val fix = locationSource.latestFix()
         val result: PollResult = try {
             PollResult.Success(provider.serviceDetails(snapshot.id, clock.now().atZone(ZoneOffset.UTC).toLocalDate()))
+                .also { noteRateLimit(null) }
         } catch (e: CancellationException) {
             // A real cancellation (stop()) must propagate; anything else (e.g. a timeout) is not an outage.
             currentCoroutineContext().ensureActive()
             return
         } catch (e: ProviderError) {
+            noteRateLimit(e)
             PollResult.Failure(failureKind(e))
         } catch (e: Exception) {
+            noteRateLimit(null)
             PollResult.Failure(FailureKind.Other)
         }
         currentCoroutineContext().ensureActive()
@@ -105,6 +138,7 @@ class JourneyTracker(
     private fun failureKind(error: ProviderError): FailureKind = when (error) {
         is ProviderError.Network -> FailureKind.Network
         is ProviderError.Http -> FailureKind.Http(error.code)
+        is ProviderError.RateLimited -> FailureKind.Http(429)
         is ProviderError.Malformed -> FailureKind.Malformed
         is ProviderError.NotImplemented -> FailureKind.Other
     }

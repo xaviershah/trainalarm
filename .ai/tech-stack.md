@@ -9,7 +9,7 @@
 | Deployment target | iOS 26.0 (required by AlarmKit) |
 | Project | XcodeGen (`ios/project.yml`); `.xcodeproj` is generated, not committed |
 | Alarms | AlarmKit; `NSAlarmKitUsageDescription` in Info.plist, no entitlement key added |
-| Location | Core Location, background `location` mode |
+| Location | Core Location, background `location` mode, `CLBackgroundActivitySession`, significant-change monitoring (Always); device behaviour unconfirmed |
 | Networking/JSON | `URLSession` + `JSONSerialization` (no third-party deps) |
 | Concurrency | `async`/`await` |
 | UI state | `@Observable` `SessionModel`; settings in `UserDefaults` |
@@ -27,25 +27,32 @@
 | Alarms | `setAlarmClock` + `SCHEDULE_EXACT_ALARM`, `mediaPlayback` foreground service, `USE_FULL_SCREEN_INTENT` |
 | Networking/JSON | `org.json` (platform), no third-party HTTP client |
 | Concurrency | Kotlin coroutines 1.9.0 |
+| Background tracking | `TrackingService` foreground service (`foregroundServiceType="location"`, `START_STICKY`), `FOREGROUND_SERVICE_LOCATION`; device behaviour unconfirmed |
 | UI state | Compose state in `SessionModel`; settings in `SharedPreferences` |
 | Fonts | Anton and Doto (variable font at weight 700, SIL OFL 1.1) in `res/font` |
 | Secrets | Optional `rtt.accessToken` in gitignored `local.properties`, as `BuildConfig.RTT_ACCESS_TOKEN` in the `debug` build type only (`release` is empty); the value is the long-life RTT **refresh** token |
 
 ## Tooling
 
-- Python 3, standard library only, for `tools/stations/` (build-time only, not bundled in the apps).
+- Python 3, standard library only, for `tools/stations/` (build-time only, not bundled in the apps) and `tools/proxy/` (the RTT token proxy,
+  run on a server, not bundled in the apps; CI: `.github/workflows/proxy.yml`).
 
 ## External services
 
+- **RTT token proxy** (`tools/proxy`, reference implementation, not deployed): holds the refresh token, forwards only `GET /gb-nr/location` and `/gb-nr/service`.
 - **Realtime Trains API** (bearer token). Schema: `downloads/RTT.GH.API-spec`.
   The legacy `api.rtt.io` shuts down 30 Sep 2026; don't use it.
 - **RTT token handling.** The token is build-time config for the developer's own devices only, and only debug builds read it. RTT's
-  terms forbid shipping it inside a distributed app, so a backend proxy is needed before any beta.
+  terms forbid shipping it inside a distributed app, so a backend proxy is needed before any beta. A reference proxy exists
+  (`tools/proxy`, not deployed). Release builds read only the proxy base URL (iOS `RTT_PROXY_BASE_URL` in the gitignored
+  `Proxy.xcconfig`, Info.plist key `RTTProxyBaseURL`; Android Gradle property `rtt.proxyBaseUrl`) and never a token. Debug builds can also
+  take a proxy URL from the same setting or override it (iOS `-trainalarm-proxy-url`, Android intent extra `trainalarm_proxy_url`); `http` is
+  accepted only for loopback hosts in debug. See `docs/release-prep.md`.
   Demo mode (debug builds) needs no token. Demo code is not in release builds.
 - **RTT token exchange.** The configured token is a refresh token. `GET /api/get_access_token` returns an access token valid
   for about 20 minutes; the provider asks an `AccessTokenSource` for it and, on a 401, invalidates it and retries once.
 - **RTT rate limits:** 10 a minute, 100 an hour, 1,000 a day, 10,000 a week (`X-RateLimit-*` headers, `Retry-After` on a 429).
-  A tracking session polls once a minute, about 60 requests an hour.
+  A tracking session polls every 60 s near the alarm, every 90 s from 60 to 20 minutes before it and every 180 s when more than 60 minutes remain (`PollCadence`), at most about 60 requests an hour. After a 429 it waits at least `Retry-After`, then a backoff that doubles up to 600 s. Unit-tested; a real 429 is unobserved.
 - CI: GitHub Actions (`macos-15` for iOS, `ubuntu-latest` + JDK 17 for Android).
 
 ## Error handling
@@ -75,6 +82,6 @@ redacted, and it records no token, query string or position. Release builds neve
 
 ## TBD
 
-- A backend proxy that holds the RTT token, before any beta.
+- Deploying the RTT proxy (hosting, TLS, per-user quota or attestation), before any beta.
 - Swift 6 language mode.
 - Monetisation / analytics SDKs (none planned).

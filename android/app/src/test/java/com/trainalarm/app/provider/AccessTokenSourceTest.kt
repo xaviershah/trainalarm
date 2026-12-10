@@ -118,13 +118,35 @@ class AccessTokenSourceTest {
     }
 
     @Test fun rejections_areNotRetriedAndCarryTheStatus() {
-        for (status in listOf(401, 403, 429)) {
+        for (status in listOf(401, 403)) {
             val transport = ScriptedTransport(HttpResult(status, ""))
             val error = runCatching { runBlocking { source(transport).token() } }.exceptionOrNull()
             assertTrue("status $status gave $error", error is ProviderError.Http && error.code == status)
             assertFalse(error.toString().contains("refresh-secret"))
             assertEquals(1, transport.requests.size)
         }
+    }
+
+    @Test fun exchange429_carriesRetryAfterAndIsNotRetried() {
+        val transport = ScriptedTransport(HttpResult(429, "", mapOf("retry-after" to "45")))
+        val error = runCatching { runBlocking { source(transport).token() } }.exceptionOrNull()
+        assertTrue("gave $error", error is ProviderError.RateLimited && error.retryAfterSeconds == 45L)
+        assertEquals(1, transport.requests.size)
+    }
+
+    @Test fun exchange429_withoutUsableRetryAfterHasNull() {
+        for (headers in listOf(emptyMap(), mapOf("retry-after" to "soon"), mapOf("retry-after" to "Wed, 21 Oct 2026 07:28:00 GMT"))) {
+            val error = runCatching { runBlocking { source(ScriptedTransport(HttpResult(429, "", headers))).token() } }.exceptionOrNull()
+            assertTrue("gave $error", error is ProviderError.RateLimited && error.retryAfterSeconds == null)
+        }
+    }
+
+    @Test fun exchange429_isReportedAsHttp429() {
+        val lines = mutableListOf<String>()
+        val s = RttAccessTokenSource("refresh-secret", ScriptedTransport(HttpResult(429, "", mapOf("retry-after" to "45"))),
+            now = { now }, onEvent = { lines.add(it) })
+        runCatching { runBlocking { s.token() } }
+        assertEquals(listOf("token exchange failed kind=http(429)"), lines)
     }
 
     @Test fun aMissingOrEmptyToken_isMalformed() {

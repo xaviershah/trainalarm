@@ -7,6 +7,7 @@ final class SessionModelTests: XCTestCase {
         var board: Result<[Service], Error> = .success([])
         var details: Result<Service, Error> = .success(ServiceBuilder.happyPath())
         private(set) var boardCalls = 0
+        private(set) var detailCalls = 0
         private(set) var lastCallingAt: Station?
         func searchStations(query: String) async throws -> [Station] { [] }
         func departureBoard(station: Station, from: Date, callingAt: Station?) async throws -> [Service] {
@@ -14,12 +15,16 @@ final class SessionModelTests: XCTestCase {
             lastCallingAt = callingAt
             return try board.get()
         }
-        func serviceDetails(serviceId: String, date: Date) async throws -> Service { try details.get() }
+        func serviceDetails(serviceId: String, date: Date) async throws -> Service {
+            detailCalls += 1
+            return try details.get()
+        }
     }
 
     final class FakePermissions: PermissionsGateway {
         var requiredKinds: [PermissionKind] = [.alarm]
         var optionalKinds: [PermissionKind] = [.location]
+        var settingsOnlyKinds: [PermissionKind] = [.backgroundLocation]
         var statuses: [PermissionKind: PermissionStatus] = [.alarm: .granted, .location: .granted]
         var answers: [PermissionKind: PermissionStatus] = [:]
         private(set) var requested: [PermissionKind] = []
@@ -37,6 +42,7 @@ final class SessionModelTests: XCTestCase {
         let clock: FakeClock
         let permissions: FakePermissions
         let settings: SettingsStore
+        let journeys: InMemoryActiveJourneyStore
         let wat: Station
         let bsk: Station
     }
@@ -55,11 +61,12 @@ final class SessionModelTests: XCTestCase {
         let clock = FakeClock(start: ServiceBuilder.time(now))
         let permissions = FakePermissions()
         let settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
+        let journeys = InMemoryActiveJourneyStore()
         let model = SessionModel(provider: provider, scheduler: scheduler, directory: directory,
                                  location: FakeLocationSource(), clock: clock, permissions: permissions, settings: settings,
-                                 onTrackerEvent: onTrackerEvent)
+                                 onTrackerEvent: onTrackerEvent, activeJourneys: journeys)
         return Harness(model: model, provider: provider, scheduler: scheduler, clock: clock, permissions: permissions,
-                       settings: settings, wat: directory.station(crs: "WAT")!, bsk: directory.station(crs: "BSK")!)
+                       settings: settings, journeys: journeys, wat: directory.station(crs: "WAT")!, bsk: directory.station(crs: "BSK")!)
     }
 
     /// Picks WAT to BSK, loads the board, and chooses the first train.
@@ -108,6 +115,15 @@ final class SessionModelTests: XCTestCase {
     func testHttp429ShowsTheRateLimitedState() async throws {
         let h = try makeHarness()
         h.provider.board = .failure(ProviderError.http(429))
+        h.model.selectFrom(h.wat)
+        h.model.selectTo(h.bsk)
+        await h.model.loadBoard()
+        XCTAssertEqual(h.model.board, .rateLimited)
+    }
+
+    func testRateLimitedShowsTheRateLimitedState() async throws {
+        let h = try makeHarness()
+        h.provider.board = .failure(ProviderError.rateLimited(retryAfter: 30))
         h.model.selectFrom(h.wat)
         h.model.selectTo(h.bsk)
         await h.model.loadBoard()
@@ -218,6 +234,17 @@ final class SessionModelTests: XCTestCase {
         await h.model.imOff()
     }
 
+    func testStartNeverRequestsTheSettingsOnlyBackgroundLocationPermission() async throws {
+        let h = try makeHarness()
+        h.permissions.statuses[.backgroundLocation] = .notDetermined
+        h.permissions.statuses[.location] = .notDetermined
+        await confirmed(h)
+        await h.model.start()
+        XCTAssertFalse(h.permissions.requested.contains(.backgroundLocation))
+        XCTAssertFalse(h.model.permissionWarnings.contains(.backgroundLocation))
+        await h.model.imOff()
+    }
+
     func testAGrantedLocationPermissionLeavesTheNoticeOff() async throws {
         let h = try makeHarness()            // location is granted by default
         await confirmed(h)
@@ -274,6 +301,63 @@ final class SessionModelTests: XCTestCase {
         h.model.returnHome()
         XCTAssertEqual(h.model.phase, .selecting)
         XCTAssertEqual(h.model.board, .idle)
+    }
+
+    // MARK: Active journey record
+
+    private func oldRecord() -> ActiveJourneyRecord {
+        ActiveJourneyRecord(serviceId: "OLD", boardingId: "WAT", destinationId: "WOK", leadMinutes: 5,
+                            alarmAt: t("06:00:00"), eta: t("06:10:00"))
+    }
+
+    func testTheRecordIsSavedOnceTheSchedulerAcceptsTheFirstAlarm() async throws {
+        let h = try makeHarness()
+        h.journeys.save(oldRecord())
+        await tracking(h)
+        XCTAssertEqual(h.journeys.load(), ActiveJourneyRecord(
+            serviceId: ServiceBuilder.happyPathId, boardingId: "WAT", destinationId: "BSK", leadMinutes: 15,
+            alarmAt: t("08:37:00"), eta: t("08:52:00")))
+        await h.model.imOff()
+    }
+
+    func testARefusedScheduleKeepsTheOldRecord() async throws {
+        let h = try makeHarness()
+        h.journeys.save(oldRecord())
+        h.scheduler.failuresRemaining = 1
+        await tracking(h)
+        await waitUntil { h.model.display.alarmNotSet }
+        XCTAssertEqual(h.journeys.load(), oldRecord())
+        h.clock.tick(advancing: 60)          // the retry is accepted
+        await waitUntil { h.journeys.load() != oldRecord() }
+        XCTAssertEqual(h.journeys.load()?.alarmAt, t("08:37:00"))
+        await h.model.imOff()
+    }
+
+    func testImOffClearsTheRecord() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        XCTAssertNotNil(h.journeys.load())
+        await h.model.imOff()
+        XCTAssertNil(h.journeys.load())
+    }
+
+    func testArrivalClearsTheRecord() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        XCTAssertNotNil(h.journeys.load())
+        await h.model.handle(.arrived(at: t("08:52:00")))
+        XCTAssertEqual(h.model.phase, .ended(.arrived))
+        XCTAssertNil(h.journeys.load())
+    }
+
+    func testAnAcceptedScheduleAfterTheSessionEndedDoesNotLeaveARecord() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        await h.model.imOff()
+        XCTAssertNil(h.journeys.load())
+        h.clock.tick(advancing: 60)
+        await Task.yield()
+        XCTAssertNil(h.journeys.load())
     }
 
     // MARK: Stale results (generation guards)
@@ -654,5 +738,167 @@ final class SessionModelTests: XCTestCase {
         let event = TrackerEvent.destinationLost(at: ServiceBuilder.time("07:10:00"))
         await h.model.handle(event)          // phase is .selecting: the model ignores it, the hook still sees it
         XCTAssertEqual(seen, [event])
+    }
+
+    // MARK: Live stops
+
+    private func stopsOf(_ service: Service) -> [Stop] { service.journey.stops }
+
+    /// Waits until the provider has been polled `n` more times than `baseline` and the tracker has had time to apply it.
+    private func waitForPolls(_ h: Harness, since baseline: Int, _ n: Int = 1) async {
+        await waitUntil { h.provider.detailCalls >= baseline + n }
+        for _ in 0..<50 { await Task.yield() }
+        try? await Task.sleep(nanoseconds: 30_000_000)
+    }
+
+    func testLiveStopsStartAsTheConfirmSnapshotsStops() async throws {
+        let h = try makeHarness()
+        XCTAssertEqual(h.model.liveStops, [])
+        await tracking(h)
+        XCTAssertEqual(h.model.liveStops, stopsOf(ServiceBuilder.happyPath()))
+        XCTAssertFalse(h.model.routeChanged)
+        await h.model.imOff()
+    }
+
+    func testLiveStopsUpdateAfterASuccessfulPollWithNoExtraProviderCalls() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        let baseline = h.provider.detailCalls
+        let refreshed = ServiceBuilder.happyPath(destinationEstimate: "08:57:00")
+        h.provider.details = .success(refreshed)
+        h.clock.tick(advancing: 60)
+        await waitUntil { h.model.liveStops == self.stopsOf(refreshed) }
+        await waitForPolls(h, since: baseline)
+        XCTAssertEqual(h.provider.detailCalls - baseline, 1, "one tracker poll, one provider call: the wrapper adds none")
+        XCTAssertEqual(h.provider.boardCalls, 1)
+        XCTAssertEqual(h.model.display.eta, t("08:57:00"))
+        await h.model.imOff()
+    }
+
+    func testAFailedPollLeavesLiveStopsAlone() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        let before = h.model.liveStops
+        let baseline = h.provider.detailCalls
+        h.provider.details = .failure(ProviderError.network("offline"))
+        h.clock.tick(advancing: 60)
+        await waitForPolls(h, since: baseline)
+        XCTAssertEqual(h.provider.detailCalls - baseline, 1)
+        XCTAssertEqual(h.model.liveStops, before)
+        XCTAssertFalse(h.model.routeChanged)
+        await h.model.imOff()
+    }
+
+    func testARefreshOfAnotherServiceIdIsIgnored() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        let before = h.model.liveStops
+        h.model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate: "09:10:00", id: "gb-nr:OTHER:2026-09-13"),
+                                 token: h.model.trackerGeneration)
+        XCTAssertEqual(h.model.liveStops, before)
+        await h.model.imOff()
+    }
+
+    func testARefreshWithTheCurrentTokenIsApplied() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        let refreshed = ServiceBuilder.happyPath(destinationEstimate: "09:10:00")
+        h.model.serviceRefreshed(refreshed, token: h.model.trackerGeneration)
+        XCTAssertEqual(h.model.liveStops, stopsOf(refreshed))
+        await h.model.imOff()
+    }
+
+    func testAStaleTokenIsIgnoredAfterImOffAndANewStartOfTheSameTrain() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        let oldToken = h.model.trackerGeneration
+        await h.model.imOff()
+        h.model.returnHome()
+        await tracking(h)
+        XCTAssertNotEqual(h.model.trackerGeneration, oldToken)
+        let before = h.model.liveStops
+        h.model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate: "09:10:00"), token: oldToken)
+        XCTAssertEqual(h.model.liveStops, before, "a refresh from the first run's tracker must not reach the second run")
+        await h.model.imOff()
+    }
+
+    func testARefreshIsIgnoredAfterImOff() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        let token = h.model.trackerGeneration
+        await h.model.imOff()
+        let before = h.model.liveStops
+        h.model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate: "09:10:00"), token: token)
+        XCTAssertEqual(h.model.liveStops, before)
+        XCTAssertNotEqual(h.model.trackerGeneration, token, "imOff bumps the token")
+    }
+
+    func testARefreshIsIgnoredAfterArrival() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        let token = h.model.trackerGeneration
+        await h.model.handle(.arrived(at: t("08:52:00")))
+        XCTAssertEqual(h.model.phase, .ended(.arrived))
+        XCTAssertNotEqual(h.model.trackerGeneration, token, "arrival bumps the token")
+        let before = h.model.liveStops
+        h.model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate: "09:10:00"), token: token)
+        h.model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate: "09:10:00"), token: h.model.trackerGeneration)
+        XCTAssertEqual(h.model.liveStops, before)
+    }
+
+    func testReturnHomeClearsLiveStopsAndRouteChangedAndBumpsTheToken() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        let token = h.model.trackerGeneration
+        h.model.serviceRefreshed(ServiceBuilder.service(stops: [ServiceBuilder.stop("WAT")]), token: token)
+        XCTAssertTrue(h.model.routeChanged)
+        await h.model.imOff()
+        h.model.returnHome()
+        XCTAssertEqual(h.model.liveStops, [])
+        XCTAssertFalse(h.model.routeChanged)
+        XCTAssertGreaterThan(h.model.trackerGeneration, token)
+    }
+
+    func testAnUnchangedRefreshDoesNotRepublish() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        final class Flag: @unchecked Sendable { var value = false }
+        let flag = Flag()
+        withObservationTracking { _ = h.model.liveStops } onChange: { flag.value = true }
+        h.model.serviceRefreshed(ServiceBuilder.happyPath(), token: h.model.trackerGeneration)
+        XCTAssertFalse(flag.value, "an equal list must not be assigned")
+        h.model.serviceRefreshed(ServiceBuilder.happyPath(destinationEstimate: "08:58:00"), token: h.model.trackerGeneration)
+        XCTAssertTrue(flag.value, "a changed list is assigned")
+        await h.model.imOff()
+    }
+
+    func testARefreshedListWithoutTheDestinationKeepsTheLastTimelineAndFlagsTheRoute() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        let kept = h.model.liveStops
+        let noBsk = ServiceBuilder.service(stops: [
+            ServiceBuilder.stop("WAT"),
+            ServiceBuilder.stop("WOK", scheduledArrival: "08:23:00", estimatedArrival: "08:27:00")])
+        h.model.serviceRefreshed(noBsk, token: h.model.trackerGeneration)
+        XCTAssertEqual(h.model.liveStops, kept)
+        XCTAssertTrue(h.model.routeChanged)
+        // A later refresh that has the destination again clears the flag and applies.
+        let back = ServiceBuilder.happyPath(destinationEstimate: "08:55:00")
+        h.model.serviceRefreshed(back, token: h.model.trackerGeneration)
+        XCTAssertFalse(h.model.routeChanged)
+        XCTAssertEqual(h.model.liveStops, stopsOf(back))
+        await h.model.imOff()
+    }
+
+    func testRouteChangedIsClearedWhenANewJourneyBegins() async throws {
+        let h = try makeHarness()
+        await tracking(h)
+        h.model.serviceRefreshed(ServiceBuilder.service(stops: [ServiceBuilder.stop("WAT")]), token: h.model.trackerGeneration)
+        XCTAssertTrue(h.model.routeChanged)
+        await h.model.imOff()
+        h.model.returnHome()
+        await tracking(h)
+        XCTAssertFalse(h.model.routeChanged)
+        await h.model.imOff()
     }
 }

@@ -48,6 +48,30 @@ final class JourneyMonitorTests: XCTestCase {
         XCTAssertEqual(h.scheduled, [t("08:42:00"), t("08:47:00"), t("08:42:00")])
     }
 
+    // MARK: Resume seed
+
+    func testResumedWithTheSameFireTimeSchedulesNothing() {
+        let h = MonitorHarness()
+        XCTAssertEqual(h.start(happy(), resumedFire: t("08:42:00")), [])
+        XCTAssertEqual(h.attempts, [])
+        XCTAssertEqual(h.state.scheduledFire, t("08:42:00"))
+        XCTAssertEqual(h.poll(happy()), [])
+        XCTAssertEqual(h.attempts, [])
+    }
+
+    func testResumedWithAShiftedEtaSchedulesOnce() {
+        let h = MonitorHarness()
+        h.start(happy(), resumedFire: t("08:40:00"))      // 120 s away from the 08:42:00 the ETA now wants
+        XCTAssertEqual(h.attempts, [t("08:42:00")])
+        XCTAssertEqual(h.scheduled, [t("08:42:00")])
+    }
+
+    func testStartWithoutAResumedFireStillSchedulesTheFirstAlarm() {
+        let h = MonitorHarness()
+        h.start(happy())
+        XCTAssertEqual(h.attempts, [t("08:42:00")])
+    }
+
     // MARK: Scenarios 6-10: cancelled, dropped, displayAs
 
     func testWholeServiceCancelledEmitsServiceCancelledOnceAndLeavesTheAlarm() throws {

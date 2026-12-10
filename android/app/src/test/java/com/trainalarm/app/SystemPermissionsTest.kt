@@ -31,6 +31,30 @@ class SystemPermissionsTest {
         assertEquals(listOf(PermissionKind.LOCATION, PermissionKind.FULL_SCREEN_INTENT), permissions.optionalKinds)
     }
 
+    @Test fun backgroundLocationIsSettingsOnlyNeitherRequiredNorOptional() {
+        assertEquals(listOf(PermissionKind.BACKGROUND_LOCATION), permissions.settingsOnlyKinds)
+        assertEquals(false, PermissionKind.BACKGROUND_LOCATION in permissions.requiredKinds)
+        assertEquals(false, PermissionKind.BACKGROUND_LOCATION in permissions.optionalKinds)
+    }
+
+    @Test fun backgroundLocationStatusFollowsThePlatform() {
+        assertEquals(PermissionStatus.NOT_DETERMINED, permissions.status(PermissionKind.BACKGROUND_LOCATION))
+        asked.markAsked(PermissionKind.BACKGROUND_LOCATION)
+        assertEquals(PermissionStatus.DENIED, permissions.status(PermissionKind.BACKGROUND_LOCATION))
+        platform.granted += PermissionKind.BACKGROUND_LOCATION
+        assertEquals(PermissionStatus.GRANTED, permissions.status(PermissionKind.BACKGROUND_LOCATION))
+    }
+
+    @Test fun backgroundLocationIsNotRequestedUntilForegroundLocationIsGranted() = runBlocking<Unit> {
+        assertEquals(PermissionStatus.NOT_DETERMINED, permissions.request(PermissionKind.BACKGROUND_LOCATION))
+        assertEquals(emptyList<PermissionKind>(), platform.prompts)
+        assertEquals(false, asked.wasAsked(PermissionKind.BACKGROUND_LOCATION))
+        platform.granted += PermissionKind.LOCATION
+        platform.grantOnPrompt += PermissionKind.BACKGROUND_LOCATION
+        assertEquals(PermissionStatus.GRANTED, permissions.request(PermissionKind.BACKGROUND_LOCATION))
+        assertEquals(listOf(PermissionKind.BACKGROUND_LOCATION), platform.prompts)
+    }
+
     @Test fun statusIsGrantedNotDeterminedThenDeniedOnceAsked() {
         assertEquals(PermissionStatus.NOT_DETERMINED, permissions.status(PermissionKind.ALARM))
         asked.markAsked(PermissionKind.ALARM)
