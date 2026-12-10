@@ -26,11 +26,22 @@ struct AppEnvironment {
         }
         let clock = SystemTrackerClock()
         let location = CoreLocationSource()
+        #if DEBUG
         let token = RttToken.current
+        let isDebug = true
+        let debugOverride = RttEndpoint.debugOverride(arguments: arguments)
+        #else
+        let token: String? = nil
+        let isDebug = false
+        let debugOverride: String? = nil
+        #endif
+        // The only place config becomes a data source: Release never reads the token or the override (see resolve).
+        let endpoint = RttEndpoint.resolve(token: token, proxyBaseURL: RttEndpoint.buildProxyBaseURL,
+                                           isDebug: isDebug, debugOverride: debugOverride)
 
         #if DEBUG
         let scenario = Scenario.from(arguments: arguments)
-        if scenario != nil || token == nil || arguments.contains("-demo") {
+        if endpoint.entersDemo(hasScenario: scenario != nil, demoArgument: arguments.contains("-demo")) {
             // The demo has its own clock (`-demo-speed N` makes it faster) and an alarm that tells the app when it rings.
             let demoClock = DemoClock(speed: Scenario.speed(from: arguments))
             let ring = RingBox()
@@ -51,20 +62,21 @@ struct AppEnvironment {
         #else
         let fieldLog: FieldLogSink? = nil
         #endif
-        var tokens: AccessTokenSource? = token.map { refresh in
-            RttAccessTokenSource(refreshToken: refresh, onEvent: { event in fieldLog?.log(event) })
+        let onResponse: (RttResponseInfo) -> Void = { info in fieldLog?.log(FieldLogFormat.http(info)) }
+        let onNote: (String) -> Void = { note in fieldLog?.log(note) }
+        var base: TrainDataProvider
+        switch endpoint {
+        case .direct(let refresh):
+            var tokens: AccessTokenSource = RttAccessTokenSource(refreshToken: refresh, onEvent: { event in fieldLog?.log(event) })
+            #if DEBUG
+            if arguments.contains("-trainalarm-expire-access-token") { tokens = FirstTokenInvalidSource(base: tokens) }
+            #endif
+            base = RttProvider(tokens: tokens, onResponse: onResponse, onNote: onNote)
+        case .proxy(let url):
+            base = RttProvider(proxyBaseUrl: url, onResponse: onResponse, onNote: onNote)
+        case .unavailable:
+            base = UnavailableProvider()
         }
-        #if DEBUG
-        if arguments.contains("-trainalarm-expire-access-token"), let inner = tokens {
-            tokens = FirstTokenInvalidSource(base: inner)
-        }
-        #endif
-        let rtt = tokens.map { source in
-            RttProvider(tokens: source,
-                        onResponse: { info in fieldLog?.log(FieldLogFormat.http(info)) },
-                        onNote: { note in fieldLog?.log(note) })
-        }
-        var base: TrainDataProvider = rtt ?? UnavailableProvider()
         var locationSource: LocationSource = location
         var alarms: AlarmScheduler = AlarmKitScheduler(client: SystemAlarmKitClient())
         if let fieldLog {
@@ -78,7 +90,7 @@ struct AppEnvironment {
             clock: clock, permissions: SystemPermissions(), settings: settings, locationControl: location,
             onTrackerEvent: fieldLog.map { sink in { event in sink.log(FieldLogFormat.event(event)) } },
             activeJourneys: UserDefaultsActiveJourneyStore())
-        return AppEnvironment(model: model, settings: settings, liveDataSetUp: token != nil, isDemo: false,
+        return AppEnvironment(model: model, settings: settings, liveDataSetUp: endpoint.liveDataSetUp, isDemo: false,
                               opensSettings: false, applyScenario: nil)
     }
 }

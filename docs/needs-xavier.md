@@ -14,6 +14,16 @@ Built and unit-tested on both platforms; nothing has run on a phone.
   `ACCESS_BACKGROUND_LOCATION` Android row. Play treats that permission as restricted and will want a declaration and video: that, and AlarmKit
   review, belong to Stage 7 (mentioned only).
 
+## RTT proxy and closed beta (see `docs/release-prep.md`)
+
+The reference proxy and the apps' proxy mode are built and unit-tested; nothing is deployed and no real RTT call has gone through the proxy.
+
+- Hosting for the proxy, a domain name and TLS (a TLS-terminating reverse proxy with connection limits in front of `tools/proxy`). Send back: the https base URL.
+- The RTT commercial agreement and written authorisation for a proxy that uses a refresh token for beta users (still open).
+- Decide per-user quota or app attestation (today one token's 10/min and 100/h quota is shared by all users).
+- A real-device run of a Release build against a deployed proxy (iPhone; Android phone when one exists). Send back: PASS/FAIL, what the app showed, any 429.
+- Apple Developer and Google Play developer accounts, signing/team setup, and the TestFlight and Play internal-testing uploads.
+
 ## Already known
 
 - Delete remote branches `bugfix/location-off-notice` and `bugfix/field-test-docs`.

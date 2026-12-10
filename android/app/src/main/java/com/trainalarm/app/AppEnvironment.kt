@@ -76,33 +76,35 @@ class AppEnvironment private constructor(
     companion object {
         @Volatile private var instance: AppEnvironment? = null
 
-        fun get(context: Context, scenarioExtra: String?, demoSpeed: Double = 1.0): AppEnvironment =
-            instance ?: synchronized(this) { instance ?: build(context.applicationContext, scenarioExtra, demoSpeed).also { instance = it } }
+        fun get(context: Context, scenarioExtra: String?, demoSpeed: Double = 1.0, proxyUrlExtra: String? = null): AppEnvironment =
+            instance ?: synchronized(this) { instance ?: build(context.applicationContext, scenarioExtra, demoSpeed, proxyUrlExtra).also { instance = it } }
 
-        private fun build(context: Context, scenarioExtra: String?, demoSpeed: Double): AppEnvironment {
+        private fun build(context: Context, scenarioExtra: String?, demoSpeed: Double, proxyUrlExtra: String?): AppEnvironment {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             val keyValues = SharedPrefsKeyValues(context.getSharedPreferences("trainalarm", Context.MODE_PRIVATE))
             val settings = SettingsStore(keyValues)
             val directory = StationDirectory.load(context)
             val prompter = SwitchablePrompter()
-            val token = RttToken.current
+            // The only place config becomes a data source. Release never reads the token (readToken is not called) or the override.
+            val endpoint = RttEndpoint.fromConfig(BuildConfig.RTT_PROXY_BASE_URL, BuildConfig.DEBUG, { RttToken.current }, proxyUrlExtra)
 
-            val demo = DemoEntry.create(scenarioExtra, token == null, directory, settings, scope, demoSpeed)
+            val demo = DemoEntry.create(scenarioExtra, endpoint == RttEndpoint.Unavailable, directory, settings, scope, demoSpeed)
             if (demo != null) {
                 return AppEnvironment(demo.model, settings, prompter, true, true, demo.opensSettings, onceOnly(demo.apply), scope)
             }
             val location = PlatformLocationSource(context)
             val fieldLog = FieldLogEntry.create(context)
-            var tokens: AccessTokenSource? = token?.let { refresh ->
-                RttAccessTokenSource(refresh, onEvent = { event -> fieldLog?.log(event) })
+            val onResponse: (com.trainalarm.app.provider.RttResponseInfo) -> Unit = { info -> fieldLog?.log(FieldLogFormat.http(info)) }
+            val onNote: (String) -> Unit = { note -> fieldLog?.log(note) }
+            var base: TrainDataProvider = when (endpoint) {
+                is RttEndpoint.Direct -> {
+                    var tokens: AccessTokenSource = RttAccessTokenSource(endpoint.token, onEvent = { event -> fieldLog?.log(event) })
+                    if (FieldLogEntry.expireFirstAccessToken(context)) tokens = FirstTokenInvalidSource(tokens)
+                    RttProvider(tokens, onResponse = onResponse, onNote = onNote)
+                }
+                is RttEndpoint.Proxy -> RttProvider.proxy(endpoint.baseUrl, onResponse = onResponse, onNote = onNote)
+                RttEndpoint.Unavailable -> UnavailableProvider()
             }
-            if (tokens != null && FieldLogEntry.expireFirstAccessToken(context)) tokens = FirstTokenInvalidSource(tokens)
-            val rtt = tokens?.let { source ->
-                RttProvider(source,
-                    onResponse = { info -> fieldLog?.log(FieldLogFormat.http(info)) },
-                    onNote = { note -> fieldLog?.log(note) })
-            }
-            var base: TrainDataProvider = rtt ?: UnavailableProvider()
             var locationSource: LocationSource = location
             var alarms: AlarmScheduler = ExactAlarmScheduler(SystemExactAlarmGateway(context))
             if (fieldLog != null) {
@@ -123,7 +125,7 @@ class AppEnvironment private constructor(
                 backgroundHost = ServiceBackgroundHost(context)
             )
             scope.launch { AlarmEvents.ringing.collect { if (it) model.alarmRang() } }
-            return AppEnvironment(model, settings, prompter, token != null, false, false, null, scope)
+            return AppEnvironment(model, settings, prompter, endpoint.liveDataSetUp, false, false, null, scope)
         }
     }
 }

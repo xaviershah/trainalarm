@@ -43,6 +43,15 @@ cd android
 python3 -m unittest discover -s tools/stations -p "test_*.py" -v
 ```
 
+## RTT proxy (Python)
+
+Standard library only; fake upstream server and fake clock, no network, no real token (`tools/proxy/`).
+CI runs it via `.github/workflows/proxy.yml`.
+
+```bash
+python3 -m unittest discover -s tools/proxy -p "test_*.py" -v
+```
+
 ## Shared rules
 
 - Fixtures are the **same files on both platforms** (`gb-nr-*.json`), built
