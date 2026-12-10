@@ -15,7 +15,8 @@ front door).
 - `android/` — native Android app (Kotlin, Jetpack Compose). See `android/README.md`.
 - `data/` — station dataset (`stations.json`) and its source note.
 - `tools/stations/` — Python scripts that generate and sync the dataset.
-- `docs/` — spec, architecture notes, per-stage plans, the UI mockup (`ui-mockup/`), screenshots
+- `tools/proxy/` — reference RTT token proxy (Python standard library, tests, not deployed). See `tools/proxy/README.md`.
+- `docs/` — spec, architecture notes, release and store prep, known minors, per-stage plans, the UI mockup (`ui-mockup/`), screenshots
   (`ui-screenshots/`) and `ux-reference/` (other designers' inspiration images, kept for private
   reference: remove them before the repo is made public).
 
@@ -38,6 +39,7 @@ parsing were checked against real RTT responses (read-only) and are fixture-test
 foreground field run on an iPhone against live RTT data (`docs/field-test.md`) passed on
 2026-12-07 except the GPS-pace estimate, which needs the user moving. No alarm delivery was
 checked by Stage 4, and the map is Stage 4b. Stage 5 (background tracking: resume after the app is killed, `Retry-After` and a slower poll cadence, an Always-location setting, an Android foreground service) is built and unit-tested on both platforms but device-pending and NOT DONE: nothing about it has run on a phone yet. The checklist is `docs/device-test-stage5.md`.
+On the `prototype/fast-track` branch, after Stage 5: the tracking screen has a live route timeline (stop-by-stop times and a labelled estimated position, no map), Settings credits Realtime Trains with links, and Release builds can use the token proxy through a build setting (`docs/release-prep.md`; nothing deployed, no real call through the proxy yet). Store texts and a privacy policy are drafted in `docs/store-prep.md` (nothing submitted). None of it has run on a real device beyond the earlier iOS field run, and Android has never been seen running.
 See `docs/spec.md` §8 for the full stage list.
 
 ## Running the app
@@ -54,7 +56,7 @@ See `docs/spec.md` §8 for the full stage list.
   Both files are gitignored. Debug builds also keep a redacted field log, shared from the developer
   alarm harness in Settings; the manual phone tests are `docs/field-test.md` (foreground) and `docs/device-test-stage5.md` (background, not yet run). Only debug
   builds read the token (release builds never contain one), because RTT's terms forbid shipping a
-  token inside a distributed app; a backend proxy is needed first (`docs/spec.md` §7).
+  token inside a distributed app. Release builds talk to a proxy instead (`tools/proxy`, `docs/release-prep.md`), which is not deployed yet.
 - **Faster demo:** add `-demo-speed 60` (iOS launch argument) or `--ei demoSpeed 60` (Android intent
   extra) to run the demo clock 60 times faster, so the alarm and the arrival happen within minutes.
 - **Screenshots:** `tools/screenshots/ios.sh` regenerates `docs/ui-screenshots/ios/`.

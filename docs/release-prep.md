@@ -23,7 +23,7 @@ put a TLS-terminating reverse proxy with connection limits in front of it.
 python3 -m unittest discover -s tools/proxy -p "test_*.py" -v
 ```
 
-This runs 96 tests against a fake upstream server and a fake clock: no network, no token. It proves the proxy's own behaviour: path
+This runs 98 tests against a fake upstream server and a fake clock: no network, no token. It proves the proxy's own behaviour: path
 allowlist, GET only, query allowlist, header handling, token caching and one retry on a 401, rate buckets, cache, size and time limits,
 and that no token reaches a response or a log line. It does not prove anything about the real RTT service.
 
@@ -122,7 +122,7 @@ Android (Play internal testing)
 
 | Verified | How |
 |---|---|
-| Proxy behaviour against a fake upstream | 96 unit tests, run twice locally, CI job `proxy.yml` |
+| Proxy behaviour against a fake upstream | 98 unit tests, local runs on Python 3.11 and 3.12, CI job `proxy.yml` on 3.11, 3.12 and 3.13 |
 | Endpoint resolver and no-auth provider, iOS | `RttEndpointTests`, `RttProviderProxyTests`; full suite 544 tests, 0 failures |
 | Endpoint resolver and no-auth provider, Android | `RttEndpointTest`, `RttProviderProxyTest`; debug 560, release 541 tests, 0 failures; `lintDebug`, `assembleDebug`, `assembleRelease` OK |
 | iOS Release has no token and takes the proxy URL | `plutil` on a Release simulator build, with and without a temporary `Proxy.xcconfig` |

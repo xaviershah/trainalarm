@@ -211,7 +211,7 @@ Poll interval: 60s base while a journey is active; 90s when the alarm is 20 to 6
 6. Closed beta (TestFlight / Play internal testing). Release gates, all open:
    - a live capture of a board and a service on a British Summer Time date (the 2026-12-07 captures are GMT, so the offset-less local-time rule is not yet proven against BST);
    - `Retry-After` and the slower cadence are built and unit-tested in Stage 5 (60 s base, 90/180 s when far, 429 backoff); how a real 429 behaves on a device is unproven, so the gate stays open until a log shows one handled or a beta run stays under 100 requests an hour;
-   - a backend proxy, so no RTT token ships in the app: a reference proxy is built (`tools/proxy`, Python standard library, 96 unit tests,
+   - a backend proxy, so no RTT token ships in the app: a reference proxy is built (`tools/proxy`, Python standard library, 98 unit tests,
      CI job `proxy.yml`) and both apps can use it in Release through a build setting (iOS `RTT_PROXY_BASE_URL`, Android `-Prtt.proxyBaseUrl`;
      Release never reads a token). Gate still open: the proxy is NOT deployed, per-user quota and app attestation are open, no real RTT call
      has gone through it, and the RTT commercial agreement is open (`docs/release-prep.md`);
