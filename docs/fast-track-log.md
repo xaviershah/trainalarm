@@ -114,3 +114,11 @@ Built on both platforms, unit-tested only. NOT DONE: device-pending (`docs/devic
 ## 2026-12-10: Final PR opened
 
 - PR #23 `prototype/fast-track` -> `main`, left UNMERGED for Xavier. Backlog state: A, B2, C1, C2, D, E done; B1 blocked on the RTT probe.
+
+## 2026-12-10: Project review (manager, engineer, customer views), docs-only fixes
+
+- Manager view: fixed dangling references to the deleted Stage 5 design spec (spec.md, device-test-stage5.md); stale test counts in `.ai/testing-guide.md`; stale "placeholder view" lines in the iOS and Android READMEs; added an at-a-glance stage table at the top of spec §8.
+- Engineer view: provider boundary holds (concrete `RttProvider` only in the two composition roots); no secret-looking strings in tracked files; secrets files gitignored. **Real finding:** spec §5 promised a timetable-based fallback notification that was never built (the OS-registered alarm is the only net); the spec now says so, and my own store listing draft had repeated the claim, so it was removed along with a "platform changes" claim that is also not in the code.
+- Client/customer view: walked the iOS screenshots as a first-time user (home, confirm, tracking, ringing). Flow reads clearly. The tracking footer sentence sits under the pinned button until scrolled (minor, in known-minors).
+- Capacity finding: RTT's 100 requests an hour per token covers roughly 1 to 5 concurrent riders (one `/service` request per poll). Written into `docs/release-prep.md` and needs-xavier: ask RTT for a higher limit before a beta.
+- Not changed (needs a build or a decision): Android `allowBackup`, a second fallback notification, whether to build the map.

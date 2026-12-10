@@ -20,18 +20,18 @@ depends on a phone is marked UNPROVEN: no alarm or background behaviour has been
 > Pick your train, your boarding station and where you get off. TrainAlarm follows the live running of the train and sounds an alarm a
 > number of minutes before you arrive. You choose how many minutes, from 1 to 30.
 >
-> - Live times: delays, platform changes and cancellations update while you ride, and the alarm moves with them.
+> - Live times: delays and cancellations update while you ride, and the alarm moves with them.
 > - A route timeline shows each stop, where the train is estimated to be, and what is coming next.
 > - The alarm is a real alarm: on iPhone it uses the system alarm, so it can sound when the phone is silent or locked. On Android it is
 >   an exact alarm with a full-screen alert.
-> - If tracking stops (no signal, phone restarted), a timetable-based back-up alert is already scheduled.
+> - Once tracking starts the alarm is registered with your phone, so it can still ring if the app is closed (it will not move for later delays while the app is not running).
 > - No account, no sign-up, no adverts, no analytics.
 >
 > Great Britain trains only for now. Train times: Realtime Trains.
 >
 > TrainAlarm is a helper, not a guarantee. Do not rely on it as your only way to get off at the right stop.
 
-Rules for the final text: keep the last line (an honest limit; it also protects against a "guaranteed" claim a reviewer may object to). Do
+Rules for the final text (every claim above was checked against the code on 2026-12-10; a "platform changes" claim and a "back-up alert" claim were removed because neither exists): keep the last line (an honest limit; it also protects against a "guaranteed" claim a reviewer may object to). Do
 not add a claim that has not been run on a device (for example "works with the phone locked all night"). Keep the Realtime Trains credit.
 
 **Category:** Travel (primary), Utilities (secondary, iOS). **Age rating:** none of the sensitive categories apply; expect 4+ / Everyone.

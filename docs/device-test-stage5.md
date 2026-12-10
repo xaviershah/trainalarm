@@ -1,6 +1,6 @@
 # Device test: Stage 5 background tracking (iPhone, then Android)
 
-Spec: `docs/superpowers/specs/2026-12-08-stage-5-background-tracking-design.md` and `docs/spec.md` §8 Stage 5.
+Spec: `docs/spec.md` §8 Stage 5 (the separate design spec was deleted after the merge).
 
 **No check in this document has been run.** Stage 5 is built and unit-tested on both platforms, device-pending, NOT DONE.
 Nothing below is a result: every "expected" line is a prediction from Apple and Android documentation, listed as unconfirmed.

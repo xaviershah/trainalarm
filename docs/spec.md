@@ -109,10 +109,13 @@ Poll interval: 60s base while a journey is active; 90s when the alarm is 20 to 6
   service started from the alarm receiver, and a full-screen-intent
   notification (`USE_FULL_SCREEN_INTENT`; `systemExempted` is the recorded
   fallback type). Not yet verified on a device.
-- A timetable-based local notification is scheduled as a fallback the
-  moment a journey starts, independent of whether live tracking is still
-  running in the background — belt-and-braces against either OS killing
-  the process.
+- **Not built (found in the 2026-12-10 project review):** a separate timetable-based
+  local notification as a fallback. What exists instead is the alarm itself: it is
+  registered with the OS (AlarmKit, `AlarmManager.setAlarmClock`) when tracking
+  starts and is moved as live times change, so if the app is killed it still rings
+  at the last accepted time (verified on iOS after a force-quit, Stage 3). It will
+  not move for later delays while the app is dead. Decide whether a second,
+  independent notification is worth building; until then no text may promise one.
 
 ## 6. Decided
 
@@ -135,6 +138,20 @@ Poll interval: 60s base while a journey is active; 90s when the alarm is 20 to 6
   second country's data provider are all explicitly deferred (v2/v3).
 
 ## 8. Stages
+
+At a glance (details per stage below; "device-pending" means unit-tested but never run on a phone):
+
+| Stage | What | State |
+|---|---|---|
+| 0 | Repo scaffold | Done |
+| 1 | Journey model, RTT provider, station data | Done |
+| 2 | Tracking, ETA, live-change logic | Done |
+| 3 | Alarm delivery | iOS verified on a device; Android device test pending, NOT done |
+| 4 | UI build | Built; iOS seen in the simulator, Android never seen |
+| 4b | Map screen | Not built (a route timeline shipped as the interim view) |
+| 5 | Background hardening | Built, device-pending, NOT done |
+| 6 | Closed beta gates | All open: proxy not deployed, RTT agreement, BST capture, device runs |
+| 7 | Store submission | Drafts only (`docs/store-prep.md`); nothing submitted |
 
 0. Repo scaffold (this stage).
 1. Journey model & UK provider (RTT) — DONE. `Station`/`Stop`/`Journey`/
@@ -195,7 +212,7 @@ Poll interval: 60s base while a journey is active; 90s when the alarm is 20 to 6
 5. Background-reliability hardening — dedicated stage; this is the #1
    failure mode across every competitor found in research.
    **Status: built and unit-tested on both platforms, device-pending. NOT DONE.**
-   Built (spec: `docs/superpowers/specs/2026-12-08-stage-5-background-tracking-design.md`): a persisted active
+   Built (the design spec was deleted after the merge, as the workflow requires; this entry is the record): a persisted active
    journey and `SessionModel.resumeIfNeeded()` (resume after the app is killed, never re-ringing an alarm that
    has passed); `Retry-After` parsing, `PollCadence` (60 s base, 90 s / 180 s when far) and 429 backoff; a
    settings-only `backgroundLocation` permission (Always on iOS, `ACCESS_BACKGROUND_LOCATION` on Android);

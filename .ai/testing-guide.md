@@ -82,7 +82,7 @@ python3 -m unittest discover -s tools/proxy -p "test_*.py" -v
   and the `LocationManaging` fake check the Core Location configuration (`CoreLocationSourceConfigTests`); Android's no-op `BackgroundHost` fake
   records start/update/stop, and `ManifestTest` parses `AndroidManifest.xml` for the `location` service, `exported="false"` and the permissions.
   The service itself, background execution and relaunch are not unit-testable: they are checked only by `docs/device-test-stage5.md`, which has not been run.
-- **Test counts at the Stage 5 task 7 commits (from the task reports):** iOS 443 tests, Android 455 debug / 440 release, 0 failures. Re-run to confirm; these drift.
+- **Test counts at the proxy merge (PR #20):** iOS 544 tests, Android 560 debug / 541 release, proxy 98 (Python 3.11, 3.12, 3.13 in CI), 0 failures. Re-run to confirm; these drift.
 - **UI is checked by unit tests on the model plus screenshots.** `SessionModel` is tested with the same
   hand-written fakes as the tracker. `tools/screenshots/ios.sh` opens every demo scenario in both
   themes and saves the PNGs to `docs/ui-screenshots/ios/`; look at them against `docs/ui-mockup/`.

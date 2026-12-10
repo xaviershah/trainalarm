@@ -20,7 +20,7 @@ The reference proxy and the apps' proxy mode are built and unit-tested; nothing 
 
 - Hosting for the proxy, a domain name and TLS (a TLS-terminating reverse proxy with connection limits in front of `tools/proxy`). Send back: the https base URL.
 - The RTT commercial agreement and written authorisation for a proxy that uses a refresh token for beta users (still open).
-- Decide per-user quota or app attestation (today one token's 10/min and 100/h quota is shared by all users).
+- Decide per-user quota or app attestation (today one token's 10/min and 100/h quota is shared by all users). Rough capacity is 1 to 5 concurrent riders (see `docs/release-prep.md`, Capacity): ask RTT for a higher limit in the agreement before inviting beta testers.
 - A real-device run of a Release build against a deployed proxy (iPhone; Android phone when one exists). Send back: PASS/FAIL, what the app showed, any 429.
 - Apple Developer and Google Play developer accounts, signing/team setup, and the TestFlight and Play internal-testing uploads.
 
