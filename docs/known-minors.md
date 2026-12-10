@@ -1,0 +1,32 @@
+# Known minors (accepted, not fixed)
+
+Small review findings that were accepted on purpose, collected so they are not lost in PR descriptions. None blocks a beta. Each says where
+it came from; the fast-track items are also in `docs/fast-track-log.md`.
+
+## From PR #14 (live RTT fixes and field log)
+- Android `FileProvider` path scope for sharing the field log (debug only, `exported=false`, only the log file is ever shared).
+- No test for the 10 s token-exchange timeout.
+- No leap-day row in the shared time table.
+- A few comment and formatting nits.
+
+## From PR #15 (location-off notice)
+- The new notice card has not been looked at on a device or simulator (it reuses `StateCardView`; only unit tests ran). Android never seen running.
+
+## From Stage 5 (PR #17)
+- iOS `Retry-After` overflow test missing; a few weak race tests; the timeout task is not cancelled early; the notification icon is a placeholder;
+  the tap `PendingIntent` may stack `MainActivity`; `start()` writes the journey record through the first accepted schedule, so an older record from
+  a failed resume can survive until the next clear; an iOS "nearest" lookup during a resume that then fails can leave plain GPS running (foreground only).
+
+## From the route timeline (PR #18)
+- The cancelled demo shows "3 stops left" under "Train cancelled" (demo overlays a cancel on a running train).
+- "Not left yet" and "on its way" labels do not say "(estimated)".
+- Dimmed timeline rows may have low contrast; the marker icon may overflow at accessibility text sizes.
+- The screenshot script hits the location dialog on a simulator that has not been granted location (grant it first).
+
+## From the proxy and release config (PR #20)
+- Out-of-range ports are accepted by both URL parsers and fail at connect time.
+- iOS may decode a %-encoded host that Android rejects (debug override only).
+- `javaStringLiteral` has no test; the iOS Release "no token" check is a manual `plutil` step.
+
+## Needs a device before anyone can say more
+- Everything about background tracking, the alarm on a store build, and the timeline on a real ride (`docs/device-test-stage5.md`).

@@ -105,3 +105,8 @@ Built on both platforms, unit-tested only. NOT DONE: device-pending (`docs/devic
 - Findings while writing it (recorded, not fixed here): the iOS target has no privacy manifest (`PrivacyInfo.xcprivacy`) though it uses UserDefaults; a Release build has no demo mode, so an Apple reviewer needs the deployed proxy to see anything (my first draft wrongly described a demo button: caught by checking `DemoProvider`, which is Debug only).
 - Ruling: the app declares `SCHEDULE_EXACT_ALARM`, so no `USE_EXACT_ALARM` core-functionality form is claimed; the alternative text is kept in the doc for Xavier.
 - Not verified: every statement about store rules is from memory of the policies, not rechecked against the live consoles; no device behaviour.
+
+## 2026-12-10: E housekeeping (docs only)
+
+- README status, layout and the "token needs a proxy" sentence brought up to date; stale proxy test counts (96) corrected to 98 in `docs/spec.md` and `docs/release-prep.md`; new `docs/known-minors.md` collects the accepted minors from PR #14, #15, #17, #18 and #20 (PR #16 had none beyond what is in its description). The Android device checklist already exists (A0 to A7 in `docs/device-test-stage5.md`).
+- Ruling: no new code in E. Nothing here was verified by a build; these are docs, checked by re-reading against the code.
