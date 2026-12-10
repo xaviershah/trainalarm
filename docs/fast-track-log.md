@@ -85,3 +85,16 @@ Built on both platforms, unit-tested only. NOT DONE: device-pending (`docs/devic
 - NOT verified: any deployed proxy; a real RTT call through the proxy (refresh-token entitlements, real 429 headers); real device behaviour; TestFlight / Play upload; whether RTT's terms allow this before the commercial agreement (still open); Android cleartext to the emulator host.
 - Ruling: no device position is sent to RTT or the proxy (code, timeFrom, filterTo, uniqueIdentity only); documented in release-prep for Xavier's store privacy answers.
 - Known minors accepted: out-of-range ports accepted by both URL parsers (fail at connect); iOS may decode a %-encoded host that Android rejects (debug only, harmless); javaStringLiteral untested; the iOS Release token check is a manual plutil step.
+
+## 2026-12-09: C2 merged (PR #20, d4936cd); two CI-only findings
+
+- Python 3.12 finding: my first "98 tests pass" evidence came from Python 3.11 only. On the CI runner (3.12) 50 tests failed with 502: after a non-keep-alive upstream reply `http.client` closes the socket, and `sock.settimeout()` on it raises EBADF. Fixed (check `resp.isclosed()` first). The proxy CI job now runs a 3.11 / 3.12 / 3.13 matrix.
+- Flaky test: the server logs after it sends the reply, so tests that read the log straight after a response sometimes saw no line (one CI failure on 3.12). Tests now poll with a bounded wait (`wait_logs`); 12 of 12 local runs pass on 3.11 and 3.12.
+- iOS CI was cancelled at 15 minutes again on one run of a commit that passed on its other run; re-ran the failed job once, passed. Runner flake, not code.
+- Merged after every check was green on the final commit (ac2eecd): iOS, Android, proxy 3.11 / 3.12 / 3.13.
+
+## 2026-12-10: Paused for the evening (Xavier asked for a stopping point)
+
+- State: A (Stage 5), B2 (timeline, #18), C1 (credit link, #19) and C2 (proxy + release config, #20) are merged into `prototype/fast-track` (head d4936cd). `main` untouched. Final PR `prototype/fast-track` -> `main` NOT opened (D and E not done).
+- Still blocked, not worked around: B1 (the read-only RTT probe needs Xavier's decision; see `docs/needs-xavier.md`).
+- Next: D (store listing text, AlarmKit review notes, Android exact-alarm declaration text, privacy policy draft; docs only), then E (housekeeping), then the final PR and summary. Details and the starting prompt are in `docs/fast-track-resume.md`.
