@@ -21,7 +21,7 @@ docs/spec.md §6 for why).
 - `app/src/main/java/com/trainalarm/app/provider/` — Stage 1
 - `app/src/main/java/com/trainalarm/app/tracking/` — Stage 2
 - `app/src/main/java/com/trainalarm/app/alarm/` — Stage 3 (built and unit-tested; device test pending)
-- `MainActivity.kt` — Stage 4 replaces the current placeholder screen.
+- `MainActivity.kt` and `app/src/main/java/com/trainalarm/app/ui/` — Stage 4 UI, demo mode, composition (`AppEnvironment`), the live route timeline and the RTT endpoint resolver.
 
 ## Minimum SDK
 

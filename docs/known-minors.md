@@ -23,6 +23,12 @@ it came from; the fast-track items are also in `docs/fast-track-log.md`.
 - Dimmed timeline rows may have low contrast; the marker icon may overflow at accessibility text sizes.
 - The screenshot script hits the location dialog on a simulator that has not been granted location (grant it first).
 
+## Seen in the project review (2026-12-10)
+- On the tracking screen the footer sentence ("Your alarm is set either way...") sits under the pinned "I'm off" button until the user scrolls, so the screenshot shows it cut off. Not a bug in the text; a layout nicety (add bottom padding or a safe-area spacer).
+- `docs/ux-reference/` holds other designers' images (and iCloud "* 2.jpeg" duplicates). The README already says to remove them before the repo is public; do it before any store or open-source step.
+
+- Android `allowBackup="true"`: with Google backup on, the stored journey record and settings would be restored on a new phone (a stale record could trigger a resume attempt; the resume rules never re-ring a past alarm). Consider `allowBackup="false"` or backup rules; needs an Android build to verify, so not changed here. The privacy policy says data stays on the phone; a backup to the user's own Google account is the exception to mention if kept.
+
 ## From the proxy and release config (PR #20)
 - Out-of-range ports are accepted by both URL parsers and fail at connect time.
 - iOS may decode a %-encoded host that Android rejects (debug override only).

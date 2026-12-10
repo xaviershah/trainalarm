@@ -9,8 +9,7 @@ Xcode-generates a real `.xcodeproj` from.
 
 ## Opening this project
 
-1. Install XcodeGen once (needs Homebrew, on your actual Mac — not this
-   linked session): `brew install xcodegen`
+1. Install XcodeGen once (needs Homebrew): `brew install xcodegen`
 2. From inside `ios/`: `xcodegen generate`
 3. Open the generated `TrainAlarm.xcodeproj` in Xcode.
 
@@ -29,7 +28,7 @@ too much of the real user base by the time this ships.
 - `Sources/TrainAlarm/Providers/` — Stage 1
 - `Sources/TrainAlarm/Tracking/` — Stage 2
 - `Sources/TrainAlarm/Alarm/` — Stage 3 (AlarmKit scheduler; verified on device)
-- `Sources/TrainAlarm/App/` — Stage 4 replaces the current placeholder view.
+- `Sources/TrainAlarm/App/` — Stage 4 UI, demo mode, composition (`AppEnvironment`), the live route timeline and the RTT endpoint resolver (Stages 4 to 6 prep).
 - `Sources/TrainAlarm/TrainAlarm.entitlements` — empty on purpose: AlarmKit
   needed only `NSAlarmKitUsageDescription` (in `project.yml`), no entitlement
   key. Don't add a key without reading Apple's docs.
