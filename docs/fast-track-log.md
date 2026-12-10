@@ -110,3 +110,7 @@ Built on both platforms, unit-tested only. NOT DONE: device-pending (`docs/devic
 
 - README status, layout and the "token needs a proxy" sentence brought up to date; stale proxy test counts (96) corrected to 98 in `docs/spec.md` and `docs/release-prep.md`; new `docs/known-minors.md` collects the accepted minors from PR #14, #15, #17, #18 and #20 (PR #16 had none beyond what is in its description). The Android device checklist already exists (A0 to A7 in `docs/device-test-stage5.md`).
 - Ruling: no new code in E. Nothing here was verified by a build; these are docs, checked by re-reading against the code.
+
+## 2026-12-10: Final PR opened
+
+- PR #23 `prototype/fast-track` -> `main`, left UNMERGED for Xavier. Backlog state: A, B2, C1, C2, D, E done; B1 blocked on the RTT probe.
