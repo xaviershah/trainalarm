@@ -98,3 +98,10 @@ Built on both platforms, unit-tested only. NOT DONE: device-pending (`docs/devic
 - State: A (Stage 5), B2 (timeline, #18), C1 (credit link, #19) and C2 (proxy + release config, #20) are merged into `prototype/fast-track` (head d4936cd). `main` untouched. Final PR `prototype/fast-track` -> `main` NOT opened (D and E not done).
 - Still blocked, not worked around: B1 (the read-only RTT probe needs Xavier's decision; see `docs/needs-xavier.md`).
 - Next: D (store listing text, AlarmKit review notes, Android exact-alarm declaration text, privacy policy draft; docs only), then E (housekeeping), then the final PR and summary. Details and the starting prompt are in `docs/fast-track-resume.md`.
+
+## 2026-12-10: D store prep drafted (docs only)
+
+- Added `docs/store-prep.md`: listing text, Apple AlarmKit review notes, Play exact-alarm / full-screen / foreground-service / background-location declarations, data-safety and App Privacy answers, privacy policy draft. All company details are marked placeholders (nothing invented). Nothing submitted.
+- Findings while writing it (recorded, not fixed here): the iOS target has no privacy manifest (`PrivacyInfo.xcprivacy`) though it uses UserDefaults; a Release build has no demo mode, so an Apple reviewer needs the deployed proxy to see anything (my first draft wrongly described a demo button: caught by checking `DemoProvider`, which is Debug only).
+- Ruling: the app declares `SCHEDULE_EXACT_ALARM`, so no `USE_EXACT_ALARM` core-functionality form is claimed; the alternative text is kept in the doc for Xavier.
+- Not verified: every statement about store rules is from memory of the policies, not rechecked against the live consoles; no device behaviour.

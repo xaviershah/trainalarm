@@ -24,6 +24,15 @@ The reference proxy and the apps' proxy mode are built and unit-tested; nothing 
 - A real-device run of a Release build against a deployed proxy (iPhone; Android phone when one exists). Send back: PASS/FAIL, what the app showed, any 429.
 - Apple Developer and Google Play developer accounts, signing/team setup, and the TestFlight and Play internal-testing uploads.
 
+## Store submission (see `docs/store-prep.md`, drafts only)
+
+- Fill the bracketed placeholders: legal or trading name, postal address, support and privacy emails, URLs for the policy and a support page; log retention once hosting is chosen.
+- Check the name TrainAlarm is free in both stores; take real screenshots; record the Android background-location / exact-alarm video on a real device.
+- Decide the Apple reviewer path: a Release build has no demo mode, so the deployed proxy must be up during review (or ask for a reviewer demo).
+- Decide `SCHEDULE_EXACT_ALARM` vs `USE_EXACT_ALARM`, and keep or drop the `ACCESS_BACKGROUND_LOCATION` row.
+- Ask for a small task to add an iOS privacy manifest (`PrivacyInfo.xcprivacy`: UserDefaults reason, no tracking): the iOS app has none yet. Then enter the privacy answers in both consoles.
+- Have the privacy policy read by someone who can confirm the UK GDPR wording; it is a draft from the code, not legal advice.
+
 ## Already known
 
 - Delete remote branches `bugfix/location-off-notice` and `bugfix/field-test-docs`.
