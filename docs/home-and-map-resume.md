@@ -1,7 +1,7 @@
 # Home, navigation and route map: where we stopped (2026-12-13) and how to resume
 
 ## State
-- Branch `feature/home-and-map` (from `prototype/fast-track`), pushed. Workflow `gl-starting-a-feature`, full path. Step reached: **spec written, Sonnet audit done, audit fixes NOT applied, spec NOT yet reviewed by Xavier.** Next: fix the spec, commit once (already committed as a draft here; fix in a follow-up commit, no force push), Xavier reviews, then plan, plan audit, subagent-driven build.
+- Branch `feature/home-and-map` (from `prototype/fast-track`), pushed. Workflow `gl-starting-a-feature`, full path. Step reached: **spec written, Sonnet audit done, audit fixes APPLIED on 2026-12-15 (follow-up commit), spec waiting for Xavier's review.** The spec's "Decisions for Xavier" section lists choices still open. Next: fix the spec, commit once (already committed as a draft here; fix in a follow-up commit, no force push), Xavier reviews, then plan, plan audit, subagent-driven build.
 - Decisions made by Xavier (2026-12-13): MapLibre on both platforms with one custom style on OpenFreeMap tiles; bottom tab bar **Plan / Journey / Settings**; build home and map first, then the route search with changes (its own spec; RTT has no planner, so it needs a timetable-based backend, see the Trainline-style mockup canvas "TrainAlarm: Trainline-style route search with changes", which Xavier liked).
 - Final PR #23 `prototype/fast-track` -> `main` is still open and unmerged. Debug build is installed on Xavier's iPhone (bundle id `com.xaviershah.trainalarm.spike`, team `456N539L4N`, both given on the command line only).
 - Spec: `docs/superpowers/specs/2026-12-13-home-and-map-design.md` (draft banner at the top).
