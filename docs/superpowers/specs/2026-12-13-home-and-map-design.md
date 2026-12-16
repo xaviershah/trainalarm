@@ -1,6 +1,6 @@
 # Home, navigation and route map: design
 
-> **Status 2026-12-15: audit fixes applied, waiting for Xavier's review.** Revised after a Sonnet audit (16 findings; the ones this spec leans on were re-checked against the code, see "Verified facts"). Section "Decisions for Xavier" lists the product choices the audit raised and that are NOT yet decided. Do not plan from this file until Xavier has reviewed it.
+> **Status 2026-12-16: approved.** Xavier gave a fast-track mandate on 2026-12-16 (act as him on the dev side, finish everything, then bring the app to release standard). Under it the three open product choices below take the recommended option. Revised earlier after a Sonnet audit (16 findings applied).
 
 Branch `feature/home-and-map`, base `prototype/fast-track`. Both platforms, native. This is the first of two features asked for on 2026-12-13;
 the second (route search with changes) is a separate spec.
@@ -106,12 +106,12 @@ On both platforms, from unit tests, builds and lint:
 ## Docs to update in the plan's last task
 `docs/spec.md` (the 4b rows), `.ai/architecture.md`, `.ai/tech-stack.md`, `README.md`, the iOS and Android README lines, and the new `docs/device-test-map.md`.
 
-## Decisions for Xavier (not decided; recommendation first)
-1. **Train marker before boarding.** When the train is on its way to the boarding stop: show the marker at the boarding stop, or draw none? *Recommend: marker at the boarding stop, labelled "on its way (estimated)".*
-2. **User location dot.** *Recommend: leave it out of v1.* A second location manager would fight `CoreLocationSource`; if wanted later it draws from the existing fix.
-3. **iOS landscape.** Lock the app to portrait, or hide the map in landscape? *Recommend: hide the map in landscape.*
-4. **Android first sync.** The first Gradle sync after adding MapLibre needs network (later builds can go back to `--offline`). Just a heads-up, no choice needed.
-5. **Still open from earlier:** a second fallback notification, and Android `allowBackup`. Not part of this feature.
+## Decisions (taken 2026-12-16 under the fast-track mandate; Xavier can reverse any of them)
+1. **Train marker before boarding:** marker at the boarding stop, labelled "on its way (estimated)", when `onItsWay`; none otherwise.
+2. **User location dot:** left out of v1.
+3. **iOS landscape:** the map is hidden in landscape; the rest of the Journey tab stays.
+4. **Android first sync** after adding MapLibre needs network; later builds can go back to `--offline`.
+5. **Still open from earlier** and not part of this feature: a second fallback notification, and Android `allowBackup`.
 
 ## Risks and open items
 
