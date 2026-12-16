@@ -61,6 +61,9 @@ class AppEnvironment private constructor(
     val applyScenario: (suspend () -> Unit)?,
     private val scope: CoroutineScope
 ) {
+    /** The selected tab; lives as long as the environment. */
+    val navigation = NavigationModel()
+
     /**
      * Picks a killed journey up again. Called from `MainActivity.onCreate` and from a null-intent restart of
      * `TrackingService` (best-effort and unconfirmed on a device). A second call is a no-op. Never in the demo.

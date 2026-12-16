@@ -26,4 +26,9 @@ final class PaletteContrastTests: XCTestCase {
         XCTAssertLessThan(Contrast.ratio(0x015D67, 0x201D1C), 3.0)
         XCTAssertLessThan(Contrast.ratio(0xF36509, 0xCFC3B6), 3.0)
     }
+
+    func testRouteLineIsVisibleOnBothMapGrounds() {
+        XCTAssertGreaterThanOrEqual(Contrast.ratio(Palette.dark.accent, 0x1B2626), 3.0)
+        XCTAssertGreaterThanOrEqual(Contrast.ratio(0x201D1C, 0xAFBDB6), 3.0)
+    }
 }

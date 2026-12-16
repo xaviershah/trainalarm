@@ -3,10 +3,12 @@ package com.trainalarm.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,15 +16,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.res.Configuration
 import com.trainalarm.app.EndReason
+import com.trainalarm.app.MapGrace
+import com.trainalarm.app.RouteMap
+import com.trainalarm.app.RouteMapModel
 import com.trainalarm.app.RouteTimeline
 import com.trainalarm.app.SessionModel
 import com.trainalarm.app.StateCard
@@ -31,6 +41,7 @@ import com.trainalarm.app.TrackingCards
 import com.trainalarm.app.TrackingDisplay
 import com.trainalarm.app.theme.Anton
 import com.trainalarm.app.theme.LocalColors
+import com.trainalarm.app.theme.Palette
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -45,17 +56,35 @@ fun TrackingScreen(model: SessionModel) {
     val from = model.from
     val to = model.to
     val timeline = if (from != null && to != null) RouteTimeline.make(model.liveStops, from.id, to.id, now) else null
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(14.dp)) {
-            Hero(model, d, now)
-            AlarmCard(model, d)
-            TrackingCards.make(d, model.to?.name ?: "Your stop").forEach { StateCardView(it) }
-            if (timeline != null) RouteTimelineView(timeline, d, model.routeChanged)
-            Text(TrackingCards.footer(d.locationOff), fontSize = 13.sp, color = c.muted)
+    // The last route that could be drawn, kept (not observed) so a one-tick gap does not rebuild the map view.
+    val memory = remember { MapMemory() }
+    // Set when the map's style never loaded; the map area then stays hidden and this is today's screen.
+    var mapFailed by remember { mutableStateOf(false) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val current = if (from != null && to != null) RouteMapModel.make(model.liveStops, from.id, to.id, now, d) else null
+    val shownMap = MapGrace.shown(current, memory.route, memory.at, now)
+    if (current != null && current.bounds != null) { memory.route = current; memory.at = now }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val mapHeight = (maxHeight * 0.28f).coerceIn(170.dp, 260.dp)
+        Column(Modifier.fillMaxSize()) {
+            // The map is fixed at the top; the content below scrolls. Hidden in landscape, after a failure, or with no route.
+            if (shownMap != null && !mapFailed && !landscape) {
+                RouteMapView(shownMap, now, LocalColors.current.tokens == Palette.dark, { mapFailed = true }, Modifier.fillMaxWidth().height(mapHeight))
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(14.dp)) {
+                Hero(model, d, now)
+                AlarmCard(model, d)
+                TrackingCards.make(d, model.to?.name ?: "Your stop").forEach { StateCardView(it) }
+                if (timeline != null) RouteTimelineView(timeline, d, model.routeChanged)
+                Text(TrackingCards.footer(d.locationOff), fontSize = 13.sp, color = c.muted)
+            }
+            BigButton("I'm off", { scope.launch { model.imOff() } }, Modifier.padding(18.dp))
         }
-        BigButton("I'm off", { scope.launch { model.imOff() } }, Modifier.padding(18.dp))
     }
 }
+
+private class MapMemory { var route: RouteMap? = null; var at: Instant? = null }
 
 @Composable
 private fun Hero(model: SessionModel, d: TrackingDisplay, now: Instant) {

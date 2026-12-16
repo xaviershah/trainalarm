@@ -34,5 +34,20 @@ it came from; the fast-track items are also in `docs/fast-track-log.md`.
 - iOS may decode a %-encoded host that Android rejects (debug override only).
 - `javaStringLiteral` has no test; the iOS Release "no token" check is a manual `plutil` step.
 
+## From the home and map work (tab bar, platform number, route map)
+- Never run on a device; Android never seen running. The checklist is `docs/device-test-map.md`.
+- The map takes about 28 percent of the height (170 to 260 pt on iOS), so on a small phone the timeline is only a sliver under it. Check on a small phone and shrink the map if so.
+- The Home header "TRAINALARM / WHERE TO?" overflows at the largest Dynamic Type (pre-existing). On iOS the tab bar's Dynamic Type is capped.
+- The new "No journey running" and "Journey in progress" cards have no screenshot or demo scenario.
+- `tools/map/sync_styles.py` prints a raw traceback if a canonical style file is missing. The style tests (iOS and Android) are structural only (layer ids and order, filters, some colours); they do not render anything.
+- The Android map has no `-map-tiles` flag (the spec asks for it on iOS only) and is unverified at runtime: insets, the layout-retry refit, the failure listener timing.
+- Android edge-to-edge relies on one `statusBars` inset on `RootScreen`; the activity does not call `enableEdgeToEdge`. A later change to that could double the inset.
+- Stray "X 2.dex" duplicate files under `android/app/build` (macOS sync artefacts on the Desktop folder) break the dex merge; delete them and rebuild.
+- The Settings map credit and the iOS broken-tiles screenshot have only been seen in the simulator. Real tiles have never been seen.
+- MapLibre ornaments (attribution and info) may be reachable by VoiceOver on iOS; the map view itself is hidden from it.
+
 ## Needs a device before anyone can say more
 - Everything about background tracking, the alarm on a store build, and the timeline on a real ride (`docs/device-test-stage5.md`).
+
+## Next after home and map
+- Route search with changes is the next feature and needs its own spec. RTT has no journey planner, so it needs a timetable-based backend. Xavier liked the Trainline-style mockup canvas "TrainAlarm: Trainline-style route search with changes". Not started.

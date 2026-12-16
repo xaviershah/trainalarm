@@ -43,7 +43,7 @@ class DemoProvider(clock: TrackerClock, underway: Boolean = false, atStop: Boole
 
     /** [minutes] is the scheduled arrival; an intermediate stop departs [dwell] minutes later. */
     private class Call(val crs: String, val name: String, val minutes: Long, val dwell: Long = 0)
-    private class Train(val id: String, val departsInMinutes: Long, val delay: Long, val cancelled: Boolean)
+    private class Train(val id: String, val departsInMinutes: Long, val delay: Long, val cancelled: Boolean, val platform: String? = null)
 
     override suspend fun searchStations(query: String): List<Station> = emptyList()
 
@@ -77,7 +77,8 @@ class DemoProvider(clock: TrackerClock, underway: Boolean = false, atStop: Boole
                 isArrivalCancelled = train.cancelled && !isOrigin,
                 isDepartureCancelled = train.cancelled,
                 displayAs = if (train.cancelled) StopDisplay.CANCELLED else StopDisplay.CALL,
-                hasArrived = arrived
+                hasArrived = arrived,
+                platform = if (isOrigin) train.platform else null
             )
         }
         val shown = if (summaryOnly) listOf(stops.first()) else stops
@@ -97,7 +98,7 @@ class DemoProvider(clock: TrackerClock, underway: Boolean = false, atStop: Boole
             Call("BWK", "Berwick-upon-Tweed", 220, 3), Call("EDB", "Edinburgh", 250)
         )
         val trains = listOf(
-            Train("demo-1", 20, 0, false), Train("demo-2", 50, 4, false), Train("demo-3", 80, 0, true)
+            Train("demo-1", 20, 0, false, "4"), Train("demo-2", 50, 4, false, "0"), Train("demo-3", 80, 0, true)
         )
     }
 }

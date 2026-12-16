@@ -122,3 +122,12 @@ Built on both platforms, unit-tested only. NOT DONE: device-pending (`docs/devic
 - Client/customer view: walked the iOS screenshots as a first-time user (home, confirm, tracking, ringing). Flow reads clearly. The tracking footer sentence sits under the pinned button until scrolled (minor, in known-minors).
 - Capacity finding: RTT's 100 requests an hour per token covers roughly 1 to 5 concurrent riders (one `/service` request per poll). Written into `docs/release-prep.md` and needs-xavier: ask RTT for a higher limit before a beta.
 - Not changed (needs a build or a decision): Android `allowBackup`, a second fallback notification, whether to build the map.
+
+## 2026-12-16: Home and map built (feature/home-and-map, PR into `prototype/fast-track`)
+
+- Built under Xavier's mandate to fast-track: a bottom tab bar (Plan, Journey, Settings), the platform number on board rows, and a MapLibre route map with an estimated train marker on the Journey tab (OpenFreeMap tiles, two bundled styles in `data/map/` with a sync check and CI). Full workflow: spec and plan audited by Sonnet, ten tasks built subagent-driven with a task review each, fix rounds on iOS (map size, controls, update handling) and Android (update lambda never re-running, status-bar inset), and a final whole-branch review (merge-ready, no blockers).
+- Checks, run fresh by me: iOS 603 tests, Android 619 unit tests plus lint, Python 4, style sync check, Debug and Release builds on both platforms. CI never builds Release; those two builds were local.
+- Verified by tests and iOS simulator screenshots (tiles off or broken) only. NOT verified: the map on a device, with real tiles, or anything on Android at runtime; alarm behaviour. Checklist: `docs/device-test-map.md`.
+- Rulings I made (they can be reversed): Android MapLibre pinned at 12.3.1 because 13.8.0 needs Kotlin 2.2 (project is on 2.0.20); map block 28 percent of height (170 to 260) instead of the spec's 38 percent so the timeline is not pushed off screen; Android status-bar inset added once at the root because nothing handled edge-to-edge; no `-map-tiles` flag on Android; the final reviewer ran on Sonnet.
+- Size cost: iOS simulator Release `.app` 5.1 MB to 21.6 MB; Android all-ABI release APK 18.77 MB to 71.15 MB. Consider ABI splits or an AAB at release.
+- Next: route search with changes (needs a timetable data-source decision and its own spec), then the release-readiness pass.

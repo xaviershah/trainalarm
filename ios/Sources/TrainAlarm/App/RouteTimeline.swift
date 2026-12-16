@@ -37,6 +37,8 @@ struct RouteTimeline: Equatable {
 
     let rows: [Row]
     let position: Position
+    /// Index into the input `stops` for each row, same order as `rows` (PASS stops have none).
+    let stopIndices: [Int]
 
     static func make(stops: [Stop], from fromId: String, to toId: String, now: Date) -> RouteTimeline? {
         guard let boardIndex = stops.firstIndex(where: { $0.station.id == fromId }),
@@ -116,7 +118,7 @@ struct RouteTimeline: Equatable {
             }
             position = .between(from: from, to: to, fraction: fraction)
         }
-        return RouteTimeline(rows: rows, position: position)
+        return RouteTimeline(rows: rows, position: position, stopIndices: kept)
     }
 
     /// What to draw: every row up to `maxVisible`; longer routes collapse to a "passed" line, the current or previous

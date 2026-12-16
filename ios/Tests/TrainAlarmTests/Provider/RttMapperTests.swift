@@ -114,6 +114,42 @@ final class RttMapperTests: XCTestCase {
         }
     }
 
+    func testPlatformPrefersActualThenForecastThenPlanned() {
+        XCTAssertEqual(RttMapper.platform(["platform": ["planned": "0R", "actual": "0"]]), "0")
+        XCTAssertEqual(RttMapper.platform(["platform": ["planned": "9", "forecast": "10"]]), "10")
+        XCTAssertEqual(RttMapper.platform(["platform": ["planned": "4"]]), "4")
+        XCTAssertEqual(RttMapper.platform(["platform": ["planned": " 4B "]]), "4B")
+    }
+
+    func testPlatformIsNilWhenAbsentEmptyOrBlank() {
+        XCTAssertNil(RttMapper.platform(nil))
+        XCTAssertNil(RttMapper.platform([:]))
+        XCTAssertNil(RttMapper.platform(["platform": [:]]))
+        XCTAssertNil(RttMapper.platform(["platform": ["planned": ""]]))
+        XCTAssertNil(RttMapper.platform(["platform": ["planned": "   ", "forecast": ""]]))
+        // an empty actual falls through to the next value
+        XCTAssertEqual(RttMapper.platform(["platform": ["actual": "", "planned": "7"]]), "7")
+    }
+
+    func testPlatformZeroIsAValidPlatform() {
+        XCTAssertEqual(RttMapper.platform(["platform": ["planned": "0"]]), "0")
+    }
+
+    func testLiveBoardRowsCarryTheirPlatforms() throws {
+        let json = try loadFixture("gb-nr-live-board")
+        let kgx = Station(id: "KGX", name: "London Kings Cross", latitude: 0, longitude: 0)
+        let services = try (json["services"] as! [[String: Any]]).map { try RttMapper.serviceSummary($0, atStation: kgx) }
+        XCTAssertEqual(services.map { $0.journey.stops[0].platform }, ["9", "0", "9", "9", "0", "8", "9", "9"])
+    }
+
+    func testBoardEntryWithoutLocationMetadataHasNoPlatform() throws {
+        let json = try loadFixture("gb-nr-live-board")
+        var first = (json["services"] as! [[String: Any]])[0]
+        first.removeValue(forKey: "locationMetadata")
+        let kgx = Station(id: "KGX", name: "London Kings Cross", latitude: 0, longitude: 0)
+        XCTAssertNil(try RttMapper.serviceSummary(first, atStation: kgx).journey.stops[0].platform)
+    }
+
     func testLiveBoardOriginAndDestinationHaveNoCrsSoIdIsTheDescription() throws {
         let json = try loadFixture("gb-nr-live-board")
         let first = (json["services"] as! [[String: Any]])[0]

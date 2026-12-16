@@ -21,7 +21,8 @@ docs/spec.md §6 for why).
 - `app/src/main/java/com/trainalarm/app/provider/` — Stage 1
 - `app/src/main/java/com/trainalarm/app/tracking/` — Stage 2
 - `app/src/main/java/com/trainalarm/app/alarm/` — Stage 3 (built and unit-tested; device test pending)
-- `MainActivity.kt` and `app/src/main/java/com/trainalarm/app/ui/` — Stage 4 UI, demo mode, composition (`AppEnvironment`), the live route timeline and the RTT endpoint resolver.
+- `app/src/main/assets/map/` — map styles, copied from `data/map/` by `tools/map/sync_styles.py` (do not edit here). MapLibre `android-sdk:12.3.1` is pinned (13.x needs Kotlin 2.2).
+- `MainActivity.kt` and `app/src/main/java/com/trainalarm/app/ui/` — Stage 4 UI, the tab bar and route map (Stage 4b), demo mode, composition (`AppEnvironment`), the live route timeline and the RTT endpoint resolver.
 
 ## Minimum SDK
 

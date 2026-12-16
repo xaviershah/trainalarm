@@ -119,6 +119,14 @@ Android (Play internal testing)
 - Versions: `versionCode = 1` and `versionName = "0.1"` in `android/app/build.gradle.kts` are placeholders; raise `versionCode` for every upload.
 - Xavier: complete the Play declarations (data safety form, exact alarm, full-screen intent, background location with a justification and video: see `docs/needs-xavier.md`), then build a signed bundle with `-Prtt.proxyBaseUrl`, upload to the internal track.
 
+## Size and versions (map libraries)
+
+- MapLibre Native: iOS 7.1.0, Android `android-sdk` 12.3.1. Android is pinned below the newest release because 13.8.0 needs Kotlin 2.2 and
+  the project compiles with Kotlin 2.0.20; do not bump Kotlin or Compose for this.
+- Size cost, measured in Task 1 of the home-and-map plan: iOS simulator Release `.app` 5.1 MB to 21.6 MB; Android all-ABI release APK
+  18.77 MB to 71.15 MB (+52 MB). Release prep should consider ABI splits or an app bundle (AAB) for Android.
+- CI never builds Release on either platform, so the Release builds made for this feature were local checks only.
+
 ## 5. Verified / Not verified
 
 | Verified | How |

@@ -148,7 +148,7 @@ At a glance (details per stage below; "device-pending" means unit-tested but nev
 | 2 | Tracking, ETA, live-change logic | Done |
 | 3 | Alarm delivery | iOS verified on a device; Android device test pending, NOT done |
 | 4 | UI build | Built; iOS seen in the simulator, Android never seen |
-| 4b | Map screen | Not built (a route timeline shipped as the interim view) |
+| 4b | Map screen, tab bar, platform number | Built on both platforms; verified by unit tests and iOS simulator screenshots; not verified on a device, Android never seen running (`docs/device-test-map.md`) |
 | 5 | Background hardening | Built, device-pending, NOT done |
 | 6 | Closed beta gates | All open: proxy not deployed, RTT agreement, BST capture, device runs |
 | 7 | Store submission | Drafts only (`docs/store-prep.md`); nothing submitted |
@@ -204,11 +204,13 @@ At a glance (details per stage below; "device-pending" means unit-tested but nev
    passed tests and lint, but were never seen (no emulator), so there are no Android screenshots yet. Not done:
    the GPS-pace estimate while moving, alarm delivery (the iOS ring signal, the AlarmKit button text and
    tint and the Settings test alarm are unit-tested but not checked on a device), and background tracking (built in Stage 5, device-pending). The lead-time ruler picks any whole minute from 1 to 30 (a follow-up to Stage 4): the iOS ruler and its four screenshots were seen in the simulator; the Android ruler was compiled and unit-tested only, never seen.
-4b. Map screen — own spec: the route map from the UX reference, with its attribution, once a map
-   library is chosen. The map is still planned and not built. A route timeline on the tracking screen shipped as the
-   interim richer view: built and unit-tested on
-   both platforms, iOS seen in the simulator only; Android look, a real ride and the accuracy of the estimated
-   position are unproven.
+4b. Home, tab bar and route map — own spec (`docs/superpowers/specs/2026-12-13-home-and-map-design.md`). Built on both platforms:
+   a bottom tab bar (Plan, Journey, Settings; hidden while the alarm rings), the platform number on board rows ("Plat N"), and a
+   route map at the top of the Journey tab: the line, the stops and an estimated train marker drawn with MapLibre (iOS 7.1.0, Android
+   12.3.1) over OpenFreeMap vector tiles, in a dark and a light style kept in `data/map/`, with the map credit in Settings. The
+   route timeline stays under the map as the accessible description. Verified by unit tests on both platforms and iOS simulator
+   screenshots (tiles off or broken only). Not verified: a device, real tiles, any Android runtime (the Android map was never seen
+   running), the accuracy of the estimated position. The checklist is `docs/device-test-map.md`.
 5. Background-reliability hardening — dedicated stage; this is the #1
    failure mode across every competitor found in research.
    **Status: built and unit-tested on both platforms, device-pending. NOT DONE.**

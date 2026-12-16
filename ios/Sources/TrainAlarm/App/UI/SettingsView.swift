@@ -4,7 +4,6 @@ struct SettingsView: View {
     let model: SessionModel
     let settings: SettingsStore
     @Environment(\.colors) private var c
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     #if DEBUG
     @State private var showingDevHarness = false
@@ -13,11 +12,7 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                HStack {
-                    Text("Settings").font(.anton(34)).textCase(.uppercase).foregroundStyle(c.head)
-                    Spacer()
-                    Button("Done") { dismiss() }.font(.headline).foregroundStyle(c.head)
-                }
+                Text("Settings").font(.anton(34)).textCase(.uppercase).foregroundStyle(c.head)
                 section("Appearance") {
                     Picker("Theme", selection: Binding(get: { settings.theme }, set: { settings.setTheme($0) })) {
                         Text("System").tag(ThemeChoice.system)
@@ -41,6 +36,8 @@ struct SettingsView: View {
                 }
                 section("About") {
                     Text("Station data: NaPTAN, Open Government Licence v3.0.").font(.footnote).foregroundStyle(c.text)
+                    Text(Credits.mapText).font(.footnote).foregroundStyle(c.text)
+                        .accessibilityLabel(Credits.mapAccessibilityLabel)
                     Link(Credits.siteText, destination: Credits.siteURL)
                         .font(.footnote).underline().foregroundStyle(c.text)
                         .accessibilityLabel(Credits.siteAccessibilityLabel)

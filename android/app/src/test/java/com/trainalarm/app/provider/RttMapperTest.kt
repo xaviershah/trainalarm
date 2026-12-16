@@ -120,6 +120,52 @@ class RttMapperTest {
         }
     }
 
+    private fun meta(vararg pairs: Pair<String, String?>): JSONObject =
+        JSONObject().put("platform", JSONObject().also { o -> pairs.forEach { (k, v) -> o.put(k, v ?: JSONObject.NULL) } })
+
+    @Test
+    fun platform_prefersActualThenForecastThenPlanned() {
+        assertEquals("0", RttMapper.platform(meta("planned" to "0R", "actual" to "0")))
+        assertEquals("10", RttMapper.platform(meta("planned" to "9", "forecast" to "10")))
+        assertEquals("4", RttMapper.platform(meta("planned" to "4")))
+        assertEquals("4B", RttMapper.platform(meta("planned" to " 4B ")))
+    }
+
+    @Test
+    fun platform_isNullWhenAbsentEmptyOrBlank() {
+        assertNull(RttMapper.platform(null))
+        assertNull(RttMapper.platform(JSONObject()))
+        assertNull(RttMapper.platform(JSONObject().put("platform", JSONObject())))
+        assertNull(RttMapper.platform(JSONObject().put("platform", JSONObject.NULL)))
+        assertNull(RttMapper.platform(meta("planned" to "")))
+        assertNull(RttMapper.platform(meta("planned" to "   ", "forecast" to "")))
+        assertNull(RttMapper.platform(meta("planned" to null)))
+        // an empty actual falls through to the next value
+        assertEquals("7", RttMapper.platform(meta("actual" to "", "planned" to "7")))
+    }
+
+    @Test
+    fun platform_zeroIsAValidPlatform() {
+        assertEquals("0", RttMapper.platform(meta("planned" to "0")))
+    }
+
+    @Test
+    fun liveBoardRowsCarryTheirPlatforms() {
+        val json = loadFixture("gb-nr-live-board.json")
+        val kgx = Station("KGX", "London Kings Cross", 0.0, 0.0)
+        val arr = json.getJSONArray("services")
+        val platforms = (0 until arr.length()).map { RttMapper.serviceSummary(arr.getJSONObject(it), kgx).journey.stops[0].platform }
+        assertEquals(listOf("9", "0", "9", "9", "0", "8", "9", "9"), platforms)
+    }
+
+    @Test
+    fun boardEntryWithoutLocationMetadataHasNoPlatform() {
+        val first = loadFixture("gb-nr-live-board.json").getJSONArray("services").getJSONObject(0)
+        first.remove("locationMetadata")
+        val kgx = Station("KGX", "London Kings Cross", 0.0, 0.0)
+        assertNull(RttMapper.serviceSummary(first, kgx).journey.stops[0].platform)
+    }
+
     @Test
     fun liveBoardOriginAndDestinationHaveNoCrs_soIdIsTheDescription() {
         val json = loadFixture("gb-nr-live-board.json")

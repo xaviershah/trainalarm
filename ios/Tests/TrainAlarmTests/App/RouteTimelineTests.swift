@@ -394,4 +394,11 @@ final class RouteTimelineTests: XCTestCase {
         XCTAssertEqual(tl.rows[8].state, .next)
         XCTAssertEqual(describe(tl.items()), ["passed 6", "S7", "S8", "S9"])
     }
+
+    func testStopIndicesPointBackIntoTheInputSkippingPassStops() throws {
+        let stops = [s("AAA", dep: "08:00:00"), s("PPP", display: .pass), s("BBB", arr: "08:10:00", dep: "08:11:00"), s("CCC", arr: "08:20:00")]
+        let tl = try timeline(stops, now: "07:00:00")
+        XCTAssertEqual(tl.stopIndices, [0, 2, 3])
+        XCTAssertEqual(tl.stopIndices.count, tl.rows.count)
+    }
 }

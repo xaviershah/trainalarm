@@ -23,4 +23,9 @@ class CreditsTest {
         assertEquals("Train times: Realtime Trains. Opens the website.", Credits.SITE_LABEL)
         assertEquals("Realtime Trains terms. Opens the website.", Credits.TERMS_LABEL)
     }
+
+    @Test fun mapCreditIsTheExactString() {
+        assertEquals("Map data © OpenStreetMap contributors, © OpenMapTiles, tiles by OpenFreeMap", Credits.MAP_TEXT)
+        assertEquals("Map data from OpenStreetMap contributors, OpenMapTiles, tiles by OpenFreeMap.", Credits.MAP_LABEL)
+    }
 }

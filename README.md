@@ -15,6 +15,7 @@ front door).
 - `android/` — native Android app (Kotlin, Jetpack Compose). See `android/README.md`.
 - `data/` — station dataset (`stations.json`) and its source note.
 - `tools/stations/` — Python scripts that generate and sync the dataset.
+- `tools/map/` — syncs the map styles in `data/map/` into both apps (Python standard library, tests).
 - `tools/proxy/` — reference RTT token proxy (Python standard library, tests, not deployed). See `tools/proxy/README.md`.
 - `docs/` — spec, architecture notes, release and store prep, known minors, per-stage plans, the UI mockup (`ui-mockup/`), screenshots
   (`ui-screenshots/`) and `ux-reference/` (other designers' inspiration images, kept for private
@@ -38,8 +39,9 @@ there are no Android screenshots yet. The token exchange, service identity and t
 parsing were checked against real RTT responses (read-only) and are fixture-tested, and the
 foreground field run on an iPhone against live RTT data (`docs/field-test.md`) passed on
 2026-12-07 except the GPS-pace estimate, which needs the user moving. No alarm delivery was
-checked by Stage 4, and the map is Stage 4b. Stage 5 (background tracking: resume after the app is killed, `Retry-After` and a slower poll cadence, an Always-location setting, an Android foreground service) is built and unit-tested on both platforms but device-pending and NOT DONE: nothing about it has run on a phone yet. The checklist is `docs/device-test-stage5.md`.
-On the `prototype/fast-track` branch, after Stage 5: the tracking screen has a live route timeline (stop-by-stop times and a labelled estimated position, no map), Settings credits Realtime Trains with links, and Release builds can use the token proxy through a build setting (`docs/release-prep.md`; nothing deployed, no real call through the proxy yet). Store texts and a privacy policy are drafted in `docs/store-prep.md` (nothing submitted). None of it has run on a real device beyond the earlier iOS field run, and Android has never been seen running.
+checked by Stage 4. Stage 5 (background tracking: resume after the app is killed, `Retry-After` and a slower poll cadence, an Always-location setting, an Android foreground service) is built and unit-tested on both platforms but device-pending and NOT DONE: nothing about it has run on a phone yet. The checklist is `docs/device-test-stage5.md`.
+On the `prototype/fast-track` branch, after Stage 5: the tracking screen has a live route timeline (stop-by-stop times and a labelled estimated position), Settings credits Realtime Trains with links, and Release builds can use the token proxy through a build setting (`docs/release-prep.md`; nothing deployed, no real call through the proxy yet). Store texts and a privacy policy are drafted in `docs/store-prep.md` (nothing submitted). None of it has run on a real device beyond the earlier iOS field run, and Android has never been seen running.
+Stage 4b (home and map): both platforms have a bottom tab bar (Plan, Journey, Settings), the platform number on board rows and a route map at the top of the Journey tab (MapLibre, OpenFreeMap tiles). The Journey tab's map also shows an estimated train marker. Built and unit-tested on both platforms; the iOS screens were seen in the simulator with tiles off or broken only (screenshots, no device). Not seen on a device, with real tiles, or on Android at all. The checklist is `docs/device-test-map.md`.
 See `docs/spec.md` §8 for the full stage list.
 
 ## Running the app

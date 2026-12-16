@@ -19,6 +19,7 @@ android/.idea/
 android/*.iml
 android/captures/
 android/.cxx/
+android/.kotlin/
 
 # Environment / secrets
 .env

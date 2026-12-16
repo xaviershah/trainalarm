@@ -11,6 +11,8 @@ struct AppEnvironment {
     let isDemo: Bool
     let opensSettings: Bool
     let applyScenario: (() async -> Void)?
+    /// The selected tab; lives as long as the environment. Not part of the memberwise init.
+    let navigation = NavigationModel()
 
     /// Called from the root view at launch. The demo never resumes: it has no real alarm to pick up.
     func resumeJourneyIfReal() async {

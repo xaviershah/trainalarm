@@ -26,7 +26,7 @@ struct DemoProvider: TrainDataProvider {
 
     /// `minutes` is the scheduled arrival; an intermediate stop departs `dwell` minutes later.
     private struct Call { let crs: String; let name: String; let minutes: Int; var dwell = 0 }
-    private struct Train { let id: String; let departsInMinutes: Int; let delay: Int; let cancelled: Bool }
+    private struct Train { let id: String; let departsInMinutes: Int; let delay: Int; let cancelled: Bool; var platform: String? = nil }
 
     private static let route = [
         Call(crs: "KGX", name: "London Kings Cross", minutes: 0), Call(crs: "PBO", name: "Peterborough", minutes: 45, dwell: 3),
@@ -42,8 +42,8 @@ struct DemoProvider: TrainDataProvider {
         Call(crs: "BWK", name: "Berwick-upon-Tweed", minutes: 220, dwell: 3), Call(crs: "EDB", name: "Edinburgh", minutes: 250),
     ]
     private static let trains = [
-        Train(id: "demo-1", departsInMinutes: 20, delay: 0, cancelled: false),
-        Train(id: "demo-2", departsInMinutes: 50, delay: 4, cancelled: false),
+        Train(id: "demo-1", departsInMinutes: 20, delay: 0, cancelled: false, platform: "4"),
+        Train(id: "demo-2", departsInMinutes: 50, delay: 4, cancelled: false, platform: "0"),
         Train(id: "demo-3", departsInMinutes: 80, delay: 0, cancelled: true),
     ]
 
@@ -78,7 +78,8 @@ struct DemoProvider: TrainDataProvider {
                 scheduledArrival: isOrigin ? nil : scheduled, scheduledDeparture: leaves,
                 estimatedArrival: isOrigin ? nil : estimated, estimatedDeparture: estimatedLeaves,
                 isArrivalCancelled: train.cancelled && !isOrigin, isDepartureCancelled: train.cancelled,
-                displayAs: train.cancelled ? .cancelled : .call, hasArrived: arrived)
+                displayAs: train.cancelled ? .cancelled : .call, hasArrived: arrived,
+                platform: isOrigin ? train.platform : nil)
         }
         let shown = summaryOnly ? [stops[0]] : stops
         let journey = try Journey(origin: stops[0].station, destination: stops[stops.count - 1].station, stops: shown)

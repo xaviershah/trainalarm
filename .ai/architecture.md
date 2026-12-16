@@ -11,8 +11,9 @@ TrainAlarm/
 │   └── Tests/TrainAlarmTests/{Model,Provider,Tracking,Fixtures}/
 ├── android/             Native Android app (Kotlin/Compose)
 │   └── app/src/{main,test}/java/com/trainalarm/app/{model,provider,tracking,alarm}/
-├── data/                stations.json (UK station dataset, NaPTAN) + STATIONS-SOURCE.md
+├── data/                stations.json (UK station dataset, NaPTAN) + STATIONS-SOURCE.md; map/ (the two map styles)
 ├── tools/stations/      Python generator + sync scripts for stations.json (build-time only)
+├── tools/map/           Python stdlib style sync + check for the map styles in data/map/
 ├── tools/proxy/         Python stdlib RTT token proxy (reference, not deployed)
 ├── docs/spec.md         Product + technical spec, stage plan (§8)
 ├── downloads/RTT.GH.API-spec   Real RTT API schema — read before touching the parser
@@ -58,6 +59,19 @@ RTT endpoint choice (pure, unit-tested; the composition root is the only place c
 |---|---|---|
 | `RttEndpoint` (`direct(token)` / `proxy(baseURL)` / `unavailable`; `resolve` table, `validatedBaseURL`, debug override, `liveDataSetUp`, demo gate) | `App/RttEndpoint.swift` | `RttEndpoint.kt` (package root, beside `RttToken.kt`) |
 | `RttProvider` base URL and no-auth mode (proxy: no `Authorization`, no token exchange, no 401 retry) | `Providers/RttProvider.swift` (`init(proxyBaseUrl:...)`) | `provider/RttProvider.kt` (`RttProvider.proxy`) |
+
+Tab bar, platform number and route map (unit-tested; iOS seen in the simulator with tiles off or broken, Android never seen running), same layer on both platforms:
+
+| Type | iOS | Android |
+|---|---|---|
+| Navigation (`AppTab` Plan / Journey / Settings, `TabState` reducer, `NavigationModel` held by `AppEnvironment`; the phase picks the tab, never pulls the user off Settings) | `App/Navigation.swift`, `App/UI/AppTabBar.swift`, `App/RootView.swift` | `Navigation.kt`, `ui/AppTabBar.kt`, `ui/RootScreen.kt` (also the Back handler and the status-bar inset) |
+| "Journey in progress" (Plan tab) and "No journey running" (Journey tab) | `App/UI/JourneyRunningView.swift`, `App/UI/NoJourneyView.swift` | `ui/NoJourneyScreen.kt` (both cards) |
+| `RouteMapModel` (pure: line, stops, estimated train point, bounds, derived from `RouteTimeline`; no map SDK types) | `App/RouteMapModel.swift` | `RouteMapModel.kt` |
+| `MapUpdatePolicy` (pure: what to redraw each tick) | `App/MapUpdatePolicy.swift` | `MapUpdatePolicy.kt` |
+| Map view (MapLibre) | `App/UI/RouteMapView.swift` | `ui/RouteMapView.kt` |
+| `MapStyleLoader` (finds the bundled style; iOS debug `-map-tiles off` / `broken`) | `App/MapStyleLoader.swift` | `MapStyleLoader.kt` (no tile flag) |
+| Map styles (copied from `data/map/` by `tools/map/sync_styles.py`) | `Resources/Map/` | `app/src/main/assets/map/` |
+| `Stop.platform` (actual, then forecast, then planned) | `Models/Stop.swift`, `Providers/RttProvider.swift` | `model/Stop.kt`, `provider/RttProvider.kt` |
 
 A new feature is built on **both** platforms, in the matching layer.
 

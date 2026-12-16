@@ -20,4 +20,9 @@ final class CreditsTests: XCTestCase {
         XCTAssertEqual(Credits.siteAccessibilityLabel, "Train times: Realtime Trains. Opens the website.")
         XCTAssertEqual(Credits.termsAccessibilityLabel, "Realtime Trains terms. Opens the website.")
     }
+
+    func testMapCreditIsTheExactString() {
+        XCTAssertEqual(Credits.mapText, "Map data © OpenStreetMap contributors, © OpenMapTiles, tiles by OpenFreeMap")
+        XCTAssertEqual(Credits.mapAccessibilityLabel, "Map data from OpenStreetMap contributors, OpenMapTiles, tiles by OpenFreeMap.")
+    }
 }

@@ -30,4 +30,9 @@ class PaletteContrastTest {
         assertTrue(Contrast.ratio(0x015D67, 0x201D1C) < 3.0)
         assertTrue(Contrast.ratio(0xF36509, 0xCFC3B6) < 3.0)
     }
+
+    @Test fun routeLineIsVisibleOnBothMapGrounds() {
+        assertTrue(Contrast.ratio(Palette.dark.accent, 0x1B2626) >= 3.0)
+        assertTrue(Contrast.ratio(0x201D1C, 0xAFBDB6) >= 3.0)
+    }
 }

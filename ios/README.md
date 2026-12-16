@@ -28,7 +28,8 @@ too much of the real user base by the time this ships.
 - `Sources/TrainAlarm/Providers/` — Stage 1
 - `Sources/TrainAlarm/Tracking/` — Stage 2
 - `Sources/TrainAlarm/Alarm/` — Stage 3 (AlarmKit scheduler; verified on device)
-- `Sources/TrainAlarm/App/` — Stage 4 UI, demo mode, composition (`AppEnvironment`), the live route timeline and the RTT endpoint resolver (Stages 4 to 6 prep).
+- `Sources/TrainAlarm/Resources/Map/` — map styles, copied from `data/map/` by `tools/map/sync_styles.py` (do not edit here). MapLibre 7.1.0 is a Swift package declared in `project.yml`.
+- `Sources/TrainAlarm/App/` — Stage 4 UI, the tab bar and route map (Stage 4b), demo mode, composition (`AppEnvironment`), the live route timeline and the RTT endpoint resolver (Stages 4 to 6 prep).
 - `Sources/TrainAlarm/TrainAlarm.entitlements` — empty on purpose: AlarmKit
   needed only `NSAlarmKitUsageDescription` (in `project.yml`), no entitlement
   key. Don't add a key without reading Apple's docs.

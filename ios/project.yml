@@ -6,6 +6,10 @@ options:
 configFiles:
   Debug: Config/Base.xcconfig
   Release: Config/Release.xcconfig
+packages:
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 7.1.0
 targets:
   TrainAlarm:
     type: application
@@ -36,6 +40,8 @@ targets:
     entitlements:
       path: Sources/TrainAlarm/TrainAlarm.entitlements
       properties: {}
+    dependencies:
+      - package: MapLibre
   TrainAlarmTests:
     type: bundle.unit-test
     platform: iOS

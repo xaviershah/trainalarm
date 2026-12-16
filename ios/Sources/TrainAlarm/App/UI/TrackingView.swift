@@ -3,17 +3,49 @@ import SwiftUI
 struct TrackingView: View {
     @Bindable var model: SessionModel
     @Environment(\.colors) private var c
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// Set when the map's style never loaded; the map area then stays hidden and this is today's screen.
+    @State private var mapFailed = false
+    /// The last route that could be drawn, kept (not observed) so a one-tick gap does not rebuild the map view.
+    @State private var mapMemory = MapMemory()
+
+    final class MapMemory { var route: RouteMap?; var at: Date? }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            content(now: context.date)
+        GeometryReader { geometry in
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                content(now: context.date, height: geometry.size.height)
+            }
         }
         .background(c.bg.ignoresSafeArea())
     }
 
-    private func content(now: Date) -> some View {
+    private func content(now: Date, height: CGFloat) -> some View {
         let display = model.display
-        return ScrollView {
+        return VStack(spacing: 0) {
+            if let map = shownMap(now, display), !mapFailed, verticalSizeClass != .compact {
+                RouteMapView(map: map, isDark: scheme == .dark, onFailure: { mapFailed = true })
+                    .frame(height: min(260, max(170, height * 0.28)))
+            }
+            details(display, now)
+        }
+    }
+
+    private func shownMap(_ now: Date, _ display: TrackingDisplay) -> RouteMap? {
+        let current = routeMap(now, display)
+        let shown = MapGrace.shown(current: current, lastGood: mapMemory.route, lastGoodAt: mapMemory.at, now: now)
+        if let current, current.bounds != nil { mapMemory.route = current; mapMemory.at = now }
+        return shown
+    }
+
+    private func routeMap(_ now: Date, _ display: TrackingDisplay) -> RouteMap? {
+        guard let from = model.from, let to = model.to else { return nil }
+        return RouteMapModel.make(stops: model.liveStops, from: from.id, to: to.id, now: now, display: display)
+    }
+
+    private func details(_ display: TrackingDisplay, _ now: Date) -> some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 hero(display, now)
                 alarmCard(display)
