@@ -178,6 +178,13 @@ final class ScenarioTests: XCTestCase {
         XCTAssertEqual(first.journey.stops.map(\.scheduledDeparture), second.journey.stops.map(\.scheduledDeparture))
     }
 
+    func testDemoBoardPlatforms() async throws {
+        let clock = FakeClock(start: Date(timeIntervalSince1970: 1_783_000_000))
+        let board = try await DemoProvider(clock: clock).departureBoard(
+            station: Station(id: "KGX", name: "London Kings Cross", latitude: 0, longitude: 0), from: clock.now(), callingAt: nil)
+        XCTAssertEqual(board.map { $0.journey.stops[0].platform }, ["4", "0", nil])
+    }
+
     func testAnUnderwayDemoTrainShowsTheRouteTimelinePartWayAlong() async throws {
         let clock = FakeClock(start: Date(timeIntervalSince1970: 1_783_000_000))
         let details = try await DemoProvider(clock: clock, underway: true).serviceDetails(serviceId: "demo-1", date: clock.now())
@@ -241,6 +248,22 @@ final class ScenarioTests: XCTestCase {
         XCTAssertFalse(stops[2].hasArrived)
         let timeline = try XCTUnwrap(RouteTimeline.make(stops: stops, from: "KGX", to: "EDB", now: clock.now()))
         XCTAssertEqual(timeline.rows.first { $0.state != .passed }?.state, .next)
+    }
+
+    func testEveryScenarioLandsOnItsTab() async throws {
+        let expected: [Scenario: AppTab] = [
+            .home: .plan, .board: .plan, .confirm: .plan,
+            .tracking: .journey, .trackingLate: .journey, .trackingAtStop: .journey, .trackingLong: .journey,
+            .cancelled: .journey, .dropped: .journey, .feedLost: .journey, .alarmNotSet: .journey,
+            .ringing: .journey, .ended: .journey, .settings: .settings,
+        ]
+        XCTAssertEqual(Set(expected.keys), Set(Scenario.allCases), "give every scenario a tab")
+        for scenario in Scenario.allCases {
+            let (model, _) = try await run(scenario)
+            let navigation = NavigationModel()
+            navigation.launched(phase: model.phase, opensSettings: scenario.opensSettings)
+            XCTAssertEqual(navigation.tabs.selected, expected[scenario], "scenario \(scenario.rawValue)")
+        }
     }
 }
 #endif

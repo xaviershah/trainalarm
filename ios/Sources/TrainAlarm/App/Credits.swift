@@ -10,4 +10,8 @@ enum Credits {
     static let termsText = "Realtime Trains terms"
     static let termsURL = URL(string: "https://www.realtimetrains.co.uk/legal/")!
     static let termsAccessibilityLabel = "\(termsText). Opens the website."
+
+    /// The map credit, shown in Settings > About. The map also shows MapLibre's own attribution button.
+    static let mapText = "Map data © OpenStreetMap contributors, © OpenMapTiles, tiles by OpenFreeMap"
+    static let mapAccessibilityLabel = "Map data from OpenStreetMap contributors, OpenMapTiles, tiles by OpenFreeMap."
 }

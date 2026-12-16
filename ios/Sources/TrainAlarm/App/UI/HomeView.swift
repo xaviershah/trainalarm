@@ -4,7 +4,6 @@ struct HomeView: View {
     @Bindable var model: SessionModel
     let liveDataSetUp: Bool
     let isDemo: Bool
-    let openSettings: () -> Void
     @Environment(\.colors) private var c
     @State private var picking: Field?
 
@@ -19,12 +18,6 @@ struct HomeView: View {
                 HStack {
                     Text("TrainAlarm").font(.anton(20)).textCase(.uppercase).foregroundStyle(c.head)
                     if isDemo { Pill(text: "Demo data") }
-                    Spacer()
-                    Button(action: openSettings) {
-                        Image(systemName: "gearshape").font(.title3).foregroundStyle(c.head)
-                            .frame(width: 40, height: 40).background(c.surface, in: Circle())
-                    }
-                    .accessibilityLabel("Settings")
                 }
                 Text("Where to?").font(.anton(58)).textCase(.uppercase).foregroundStyle(c.head)
                 stationField("From", model.from) { picking = .from }
@@ -141,6 +134,7 @@ private struct BoardRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(service.operatorName).font(.subheadline.bold()).foregroundStyle(c.text)
+                if let platform = stop.platform { Text("Plat \(platform)").font(.caption).foregroundStyle(c.muted) }
                 Text("towards \(service.journey.destination.name)").font(.footnote).foregroundStyle(c.muted)
             }
             Spacer()

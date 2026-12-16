@@ -70,6 +70,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("org.maplibre.gl:android-sdk:12.3.1")
 
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a build-time stub that throws on every call in JVM unit

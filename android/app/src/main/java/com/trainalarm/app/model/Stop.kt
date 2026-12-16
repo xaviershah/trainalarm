@@ -24,7 +24,9 @@ data class Stop(
     val isDepartureCancelled: Boolean = false,
     val displayAs: StopDisplay? = null,
     /** True once the train has arrived here (the arrival has a `realtimeActual`). */
-    val hasArrived: Boolean = false
+    val hasArrived: Boolean = false,
+    /** The platform shown for this train at this stop (RTT `locationMetadata.platform`); null when none. */
+    val platform: String? = null
 ) {
     /** Either activity cancelled. Use the per-activity flags when the difference matters. */
     val isCancelled: Boolean

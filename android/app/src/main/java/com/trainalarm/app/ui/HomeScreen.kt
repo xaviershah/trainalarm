@@ -10,16 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -49,7 +45,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(model: SessionModel, liveDataSetUp: Boolean, isDemo: Boolean, openSettings: () -> Unit) {
+fun HomeScreen(model: SessionModel, liveDataSetUp: Boolean, isDemo: Boolean) {
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
     var picking by remember { mutableStateOf<Boolean?>(null) }   // true = From, false = To
@@ -61,10 +57,6 @@ fun HomeScreen(model: SessionModel, liveDataSetUp: Boolean, isDemo: Boolean, ope
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("TrainAlarm".uppercase(), fontFamily = Anton, fontSize = 20.sp, color = c.head)
             if (isDemo) Pill("Demo data")
-            Box(Modifier.weight(1f))
-            Box(Modifier.size(40.dp).clip(CircleShape).background(c.surface).clickable(onClick = openSettings), Alignment.Center) {
-                Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = c.head)
-            }
         }
         Text("Where to?".uppercase(), fontFamily = Anton, fontSize = 58.sp, lineHeight = 58.sp, color = c.head)
         StationField("From", model.from) { picking = true }
@@ -165,6 +157,7 @@ private fun BoardRow(service: Service, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f)) {
             Text(service.operatorName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text)
+            stop.platform?.let { Text("Plat $it", fontSize = 12.sp, color = c.muted) }
             Text("towards ${service.journey.destination.name}", fontSize = 13.sp, color = c.muted)
         }
         val late = stop.scheduledDeparture?.let { s -> stop.estimatedDeparture?.let { e -> Math.round((e.epochSecond - s.epochSecond) / 60.0).toInt() } } ?: 0

@@ -55,6 +55,16 @@ final class DirectoryBackedProviderTests: XCTestCase {
         XCTAssertTrue(board[0].journey.destination.hasCoordinate)
     }
 
+    func testPlatformSurvivesTheWrapper() async throws {
+        let kgx = rtt("KGX", "London Kings Cross"), edb = rtt("EDB", "Edinburgh Waverley")
+        let stop = Stop(station: kgx, scheduledArrival: nil, scheduledDeparture: nil, estimatedArrival: nil,
+                        estimatedDeparture: nil, platform: "5")
+        let service = Service(id: "s1", operatorName: "LNER", journey: try Journey(origin: kgx, destination: edb, stops: [stop]))
+        let provider = DirectoryBackedProvider(base: RecordingProvider(service: service), directory: try StationDirectory.parse(Data(json.utf8)))
+        let board = try await provider.departureBoard(station: kgx, from: Date(), callingAt: nil)
+        XCTAssertEqual(board[0].journey.stops[0].platform, "5")
+    }
+
     func testSearchStationsAnswersFromTheDirectory() async throws {
         let (provider, _) = try makeProvider()
         let names = try await provider.searchStations(query: "edin").map(\.name)

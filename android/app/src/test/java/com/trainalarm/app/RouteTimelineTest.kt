@@ -397,4 +397,11 @@ class RouteTimelineTest {
         assertEquals(RowState.NEXT, tl.rows[8].state)
         assertEquals(listOf("passed 6", "S7", "S8", "S9"), describe(tl.items()))
     }
+
+    @Test fun stopIndicesPointBackIntoTheInputSkippingPassStops() {
+        val stops = listOf(s("AAA", dep = "08:00:00"), s("PPP", display = StopDisplay.PASS), s("BBB", arr = "08:10:00", dep = "08:11:00"), s("CCC", arr = "08:20:00"))
+        val tl = make(stops, now = "07:00:00")!!
+        assertEquals(listOf(0, 2, 3), tl.stopIndices)
+        assertEquals(tl.rows.size, tl.stopIndices.size)
+    }
 }

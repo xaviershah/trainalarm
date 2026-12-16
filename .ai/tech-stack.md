@@ -10,7 +10,8 @@
 | Project | XcodeGen (`ios/project.yml`); `.xcodeproj` is generated, not committed |
 | Alarms | AlarmKit; `NSAlarmKitUsageDescription` in Info.plist, no entitlement key added |
 | Location | Core Location, background `location` mode, `CLBackgroundActivitySession`, significant-change monitoring (Always); device behaviour unconfirmed |
-| Networking/JSON | `URLSession` + `JSONSerialization` (no third-party deps) |
+| Map | MapLibre Native iOS 7.1.0 (Swift package `maplibre-gl-native-distribution`, `exactVersion` in `project.yml`); OpenFreeMap vector tiles; styles `Resources/Map/trainalarm-{dark,light}.json` |
+| Networking/JSON | `URLSession` + `JSONSerialization` (no third-party HTTP/JSON deps) |
 | Concurrency | `async`/`await` |
 | UI state | `@Observable` `SessionModel`; settings in `UserDefaults` |
 | Fonts | Anton and Doto (SIL OFL 1.1), bundled in `Sources/TrainAlarm/Resources/Fonts`; the Doto runtime name is `Doto-Black_Bold` |
@@ -25,12 +26,21 @@
 | SDK | minSdk 29, target/compileSdk 35 |
 | Build | Gradle 8.9, AGP 8.6.0, Kotlin DSL (`.kts`) |
 | Alarms | `setAlarmClock` + `SCHEDULE_EXACT_ALARM`, `mediaPlayback` foreground service, `USE_FULL_SCREEN_INTENT` |
+| Map | MapLibre Native Android `org.maplibre.gl:android-sdk:12.3.1`; OpenFreeMap vector tiles; styles `assets/map/trainalarm-{dark,light}.json` |
 | Networking/JSON | `org.json` (platform), no third-party HTTP client |
 | Concurrency | Kotlin coroutines 1.9.0 |
 | Background tracking | `TrackingService` foreground service (`foregroundServiceType="location"`, `START_STICKY`), `FOREGROUND_SERVICE_LOCATION`; device behaviour unconfirmed |
 | UI state | Compose state in `SessionModel`; settings in `SharedPreferences` |
 | Fonts | Anton and Doto (variable font at weight 700, SIL OFL 1.1) in `res/font` |
 | Secrets | Optional `rtt.accessToken` in gitignored `local.properties`, as `BuildConfig.RTT_ACCESS_TOKEN` in the `debug` build type only (`release` is empty); the value is the long-life RTT **refresh** token |
+
+## Map
+
+- Source styles are `data/map/trainalarm-{dark,light}.json`. `python3 -I tools/map/sync_styles.py` copies them into the two app bundles and
+  `--check` fails if a copy is stale; tests: `python3 -I -m unittest discover -s tools/map -p "test_*.py"`.
+- Tiles and fonts come from `tiles.openfreemap.org` (no key). Credit: OpenStreetMap contributors, OpenMapTiles, OpenFreeMap (Settings and the map's own attribution control).
+- Android is pinned to MapLibre 12.3.1 because 13.8.0 needs Kotlin 2.2 and the project compiles with Kotlin 2.0.20; do not bump Kotlin or
+  Compose for the map. Size cost: see "Size and versions" in `docs/release-prep.md`.
 
 ## Tooling
 

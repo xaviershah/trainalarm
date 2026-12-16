@@ -58,14 +58,14 @@ import com.trainalarm.app.theme.LocalColors
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(model: SessionModel, settings: SettingsStore, onClose: () -> Unit) {
+fun SettingsScreen(model: SessionModel, settings: SettingsStore) {
     val c = LocalColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val theme by settings.theme.collectAsState()
     val lead by settings.defaultLeadMinutes.collectAsState()
     var showingDev by remember { mutableStateOf(false) }
-    BackHandler(onBack = if (showingDev) ({ showingDev = false }) else onClose)
+    BackHandler(enabled = showingDev) { showingDev = false }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
@@ -90,7 +90,6 @@ fun SettingsScreen(model: SessionModel, settings: SettingsStore, onClose: () -> 
     Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(24.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text("SETTINGS", fontFamily = Anton, fontSize = 34.sp, color = c.head)
-            Text("Done", fontSize = 17.sp, color = c.head, modifier = Modifier.clickable(role = Role.Button, onClick = onClose).padding(8.dp))
         }
         Section("Appearance") {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
@@ -169,6 +168,7 @@ fun SettingsScreen(model: SessionModel, settings: SettingsStore, onClose: () -> 
             Text("Station data: NaPTAN, Open Government Licence v3.0.", fontSize = 13.sp, color = c.text)
             CreditLink(Credits.SITE_TEXT, Credits.SITE_URL, Credits.SITE_LABEL)
             CreditLink(Credits.TERMS_TEXT, Credits.TERMS_URL, Credits.TERMS_LABEL)
+            Text(Credits.MAP_TEXT, fontSize = 13.sp, color = c.text, modifier = Modifier.semantics { contentDescription = Credits.MAP_LABEL })
             Text("Version ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = c.muted)
         }
         if (BuildConfig.DEBUG) {

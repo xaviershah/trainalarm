@@ -28,6 +28,8 @@ struct Stop: Equatable {
     var displayAs: StopDisplay? = nil
     /// True once the train has arrived here (the arrival has a `realtimeActual`).
     var hasArrived: Bool = false
+    /// The platform shown for this train at this stop (RTT `locationMetadata.platform`); nil when none.
+    var platform: String? = nil
 
     /// Either activity cancelled. Use the per-activity flags when the difference matters.
     var isCancelled: Bool { isArrivalCancelled || isDepartureCancelled }

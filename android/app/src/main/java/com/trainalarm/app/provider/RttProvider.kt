@@ -232,10 +232,20 @@ object RttMapper {
     }
 
     /**
+     * The platform for a location: actual, then forecast, then planned, trimmed. "0" is a real platform, so only
+     * null and blank are skipped (a JSON null reads as null, not the string "null").
+     */
+    fun platform(metadata: JSONObject?): String? {
+        val platforms = metadata?.optJSONObject("platform") ?: return null
+        return listOf("actual", "forecast", "planned")
+            .firstNotNullOfOrNull { key -> platforms.optStringOrNull(key)?.trim()?.takeIf { it.isNotEmpty() } }
+    }
+
+    /**
      * Builds a [Stop] from one location's `temporalData`. The `pass` activity is
      * deliberately not mapped: a PASS stop has null arrival and departure.
      */
-    private fun makeStop(station: Station, temporal: JSONObject): Stop {
+    private fun makeStop(station: Station, temporal: JSONObject, metadata: JSONObject?): Stop {
         val arrival = temporal.optJSONObject("arrival")
         val departure = temporal.optJSONObject("departure")
         return Stop(
@@ -247,7 +257,8 @@ object RttMapper {
             isArrivalCancelled = isActivityCancelled(arrival),
             isDepartureCancelled = isActivityCancelled(departure),
             displayAs = displayAs(temporal.optStringOrNull("displayAs")),
-            hasArrived = parseTime(arrival?.optStringOrNull("realtimeActual")) != null
+            hasArrived = parseTime(arrival?.optStringOrNull("realtimeActual")) != null,
+            platform = platform(metadata)
         )
     }
 
@@ -262,7 +273,7 @@ object RttMapper {
     /** Maps one entry of NetworkRailServiceLocations into a [Stop]. */
     fun stop(serviceLocation: JSONObject): Stop = asMalformed("service location") {
         val location = station(serviceLocation.getJSONObject("location"))
-        makeStop(location, serviceLocation.getJSONObject("temporalData"))
+        makeStop(location, serviceLocation.getJSONObject("temporalData"), serviceLocation.optJSONObject("locationMetadata"))
     }
 
     /**
@@ -273,7 +284,7 @@ object RttMapper {
      */
     fun serviceSummary(lineUp: JSONObject, atStation: Station): Service = asMalformed("location line-up") {
         val scheduleMetadata = lineUp.getJSONObject("scheduleMetadata")
-        val thisStop = makeStop(atStation, lineUp.getJSONObject("temporalData"))
+        val thisStop = makeStop(atStation, lineUp.getJSONObject("temporalData"), lineUp.optJSONObject("locationMetadata"))
         val originPairs = lineUp.optJSONArray("origin")
         val destinationPairs = lineUp.optJSONArray("destination")
         val origin = if (originPairs != null && originPairs.length() > 0)

@@ -14,7 +14,12 @@ import kotlin.math.min
  * tracking screen's vertical timeline. Pure: everything is a function of the stops, the two station ids and `now`.
  * Rules: rows from boarding to destination (PASS stops left out), state from one frontier in stop order, position an estimate.
  */
-data class RouteTimeline(val rows: List<Row>, val position: Position) {
+data class RouteTimeline(
+    val rows: List<Row>,
+    val position: Position,
+    /** Index into the input `stops` for each row, same order as [rows] (PASS stops have none). */
+    val stopIndices: List<Int>
+) {
     enum class RowState { PASSED, AT_STOP, NEXT, UPCOMING }
 
     data class Row(
@@ -156,7 +161,7 @@ data class RouteTimeline(val rows: List<Row>, val position: Position) {
                     Position.Between(from, to, fraction)
                 }
             }
-            return RouteTimeline(rows, position)
+            return RouteTimeline(rows, position, kept)
         }
     }
 }

@@ -60,6 +60,13 @@ class DirectoryBackedProviderTest {
         assertTrue(board[0].journey.destination.hasCoordinate)
     }
 
+    @Test fun platform_survivesTheWrapper() = runBlocking<Unit> {
+        val kgx = rtt("KGX", "London Kings Cross")
+        val service = Service("s1", "LNER", Journey(kgx, rtt("EDB", "Edinburgh Waverley"), listOf(Stop(kgx, null, null, null, null, platform = "5"))))
+        val provider = DirectoryBackedProvider(RecordingProvider(service), StationDirectory.parse(json))
+        assertEquals("5", provider.departureBoard(kgx, Instant.parse("2026-09-13T14:00:00Z"), null)[0].journey.stops[0].platform)
+    }
+
     @Test fun searchStations_answersFromTheDirectory() = runBlocking<Unit> {
         val (provider, _) = make()
         assertEquals(listOf("Edinburgh"), provider.searchStations("edin").map { it.name })

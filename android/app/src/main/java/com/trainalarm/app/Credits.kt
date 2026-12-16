@@ -12,4 +12,8 @@ object Credits {
     const val TERMS_TEXT = "Realtime Trains terms"
     const val TERMS_URL = "https://www.realtimetrains.co.uk/legal/"
     const val TERMS_LABEL = "$TERMS_TEXT. Opens the website."
+
+    /** The map credit, shown in Settings > About. The map also shows MapLibre's own attribution button. */
+    const val MAP_TEXT = "Map data © OpenStreetMap contributors, © OpenMapTiles, tiles by OpenFreeMap"
+    const val MAP_LABEL = "Map data from OpenStreetMap contributors, OpenMapTiles, tiles by OpenFreeMap."
 }

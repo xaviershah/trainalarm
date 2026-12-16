@@ -1,6 +1,8 @@
 package com.trainalarm.app.demo
 
+import com.trainalarm.app.AppTab
 import com.trainalarm.app.EndReason
+import com.trainalarm.app.NavigationModel
 import com.trainalarm.app.BoardState
 import com.trainalarm.app.SessionModel
 import com.trainalarm.app.SessionPhase
@@ -225,5 +227,30 @@ class ScenarioTest {
         assertFalse(stops[2].hasArrived)
         val timeline = com.trainalarm.app.RouteTimeline.make(stops, "KGX", "EDB", clock.now())!!
         assertEquals(com.trainalarm.app.RouteTimeline.RowState.NEXT, timeline.rows.first { it.state != com.trainalarm.app.RouteTimeline.RowState.PASSED }.state)
+    }
+
+    @Test
+    fun demoBoardPlatforms() = runBlocking<Unit> {
+        val clock = FakeClock(start)
+        val board = DemoProvider(clock).departureBoard(Station("KGX", "London Kings Cross", 0.0, 0.0), clock.now(), null)
+        assertEquals(listOf("4", "0", null), board.map { it.journey.stops[0].platform })
+    }
+
+    @Test fun everyScenarioLandsOnItsTab() = runBlocking<Unit> {
+        val expected = mapOf(
+            Scenario.HOME to AppTab.PLAN, Scenario.BOARD to AppTab.PLAN, Scenario.CONFIRM to AppTab.PLAN,
+            Scenario.TRACKING to AppTab.JOURNEY, Scenario.TRACKING_LATE to AppTab.JOURNEY, Scenario.TRACKING_AT_STOP to AppTab.JOURNEY,
+            Scenario.TRACKING_LONG to AppTab.JOURNEY, Scenario.CANCELLED to AppTab.JOURNEY, Scenario.DROPPED to AppTab.JOURNEY,
+            Scenario.FEED_LOST to AppTab.JOURNEY, Scenario.ALARM_NOT_SET to AppTab.JOURNEY,
+            Scenario.RINGING to AppTab.JOURNEY, Scenario.ENDED to AppTab.JOURNEY, Scenario.SETTINGS to AppTab.SETTINGS,
+        )
+        assertEquals("give every scenario a tab", Scenario.values().toSet(), expected.keys)
+        for (scenario in Scenario.values()) {
+            val model = run(this, scenario)
+            val navigation = NavigationModel()
+            navigation.launched(model.phase, scenario.opensSettings)
+            assertEquals("scenario ${scenario.argument}", expected[scenario], navigation.tabs.selected)
+            if (model.phase == SessionPhase.Tracking || model.phase == SessionPhase.Ringing) model.imOff()
+        }
     }
 }

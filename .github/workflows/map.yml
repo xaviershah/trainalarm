@@ -1,0 +1,27 @@
+name: Map style CI
+
+on:
+  push:
+    paths:
+      - "data/map/**"
+      - "tools/map/**"
+      - "ios/Sources/TrainAlarm/Resources/Map/**"
+      - "android/app/src/main/assets/map/**"
+      - ".github/workflows/map.yml"
+  pull_request:
+    paths:
+      - "data/map/**"
+      - "tools/map/**"
+      - "ios/Sources/TrainAlarm/Resources/Map/**"
+      - "android/app/src/main/assets/map/**"
+      - ".github/workflows/map.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync tests
+        run: python3 -m unittest discover -s tools/map -p "test_*.py" -v
+      - name: Bundled copies match data/map
+        run: python3 tools/map/sync_styles.py --check

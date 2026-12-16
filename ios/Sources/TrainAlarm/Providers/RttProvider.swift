@@ -261,9 +261,19 @@ enum RttMapper {
         }
     }
 
+    /// The platform for a location: actual, then forecast, then planned, trimmed. "0" is a real platform, so
+    /// only nil and blank are skipped.
+    static func platform(_ metadata: [String: Any]?) -> String? {
+        guard let platforms = metadata?["platform"] as? [String: Any] else { return nil }
+        for key in ["actual", "forecast", "planned"] {
+            if let value = (platforms[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty { return value }
+        }
+        return nil
+    }
+
     /// Builds a `Stop` from one location's `temporalData`. The `pass` activity is
     /// deliberately not mapped: a PASS stop has nil arrival and departure.
-    private static func makeStop(station: Station, temporal: [String: Any]) -> Stop {
+    private static func makeStop(station: Station, temporal: [String: Any], metadata: [String: Any]?) -> Stop {
         let arrival = temporal["arrival"] as? [String: Any]
         let departure = temporal["departure"] as? [String: Any]
         return Stop(
@@ -275,7 +285,8 @@ enum RttMapper {
             isArrivalCancelled: isActivityCancelled(arrival),
             isDepartureCancelled: isActivityCancelled(departure),
             displayAs: displayAs(temporal["displayAs"]),
-            hasArrived: parseTime(arrival?["realtimeActual"] as? String) != nil
+            hasArrived: parseTime(arrival?["realtimeActual"] as? String) != nil,
+            platform: platform(metadata)
         )
     }
 
@@ -285,7 +296,8 @@ enum RttMapper {
               let temporal = serviceLocation["temporalData"] as? [String: Any] else {
             throw ProviderError.malformed("service location missing 'location' or 'temporalData'")
         }
-        return makeStop(station: station(from: locationJSON), temporal: temporal)
+        return makeStop(station: station(from: locationJSON), temporal: temporal,
+                        metadata: serviceLocation["locationMetadata"] as? [String: Any])
     }
 
     /// A /gb-nr/location entry only carries this one station's temporal data
@@ -298,7 +310,7 @@ enum RttMapper {
               let temporal = lineUp["temporalData"] as? [String: Any] else {
             throw ProviderError.malformed("location line-up missing scheduleMetadata/temporalData")
         }
-        let thisStop = makeStop(station: atStation, temporal: temporal)
+        let thisStop = makeStop(station: atStation, temporal: temporal, metadata: lineUp["locationMetadata"] as? [String: Any])
         let originPairs = lineUp["origin"] as? [[String: Any]]
         let destinationPairs = lineUp["destination"] as? [[String: Any]]
         let origin = originPairs?.first.flatMap { $0["location"] as? [String: Any] }.map(station) ?? atStation

@@ -32,7 +32,7 @@ struct DirectoryBackedProvider: TrainDataProvider {
                  scheduledDeparture: stop.scheduledDeparture, estimatedArrival: stop.estimatedArrival,
                  estimatedDeparture: stop.estimatedDeparture, isArrivalCancelled: stop.isArrivalCancelled,
                  isDepartureCancelled: stop.isDepartureCancelled, displayAs: stop.displayAs,
-                 hasArrived: stop.hasArrived)
+                 hasArrived: stop.hasArrived, platform: stop.platform)
         }
         return Service(id: service.id, operatorName: service.operatorName,
                        journey: try Journey(origin: resolve(journey.origin),
