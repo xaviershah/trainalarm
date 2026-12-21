@@ -142,6 +142,7 @@ struct EndedView: View {
         VStack(spacing: 16) {
             Spacer()
             StateCardView(card: card)
+            if reason == .arrived, let offer = model.nextOffer { NextTrainCard(model: model, offer: offer) }
             Spacer()
             BigButton(title: "Back to start") { model.returnHome() }
         }

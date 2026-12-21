@@ -51,6 +51,8 @@ private struct TabShell: View {
         case .plan:
             if environment.model.phase.hasActiveJourney {
                 JourneyRunningView { environment.navigation.select(.journey) }
+            } else if environment.model.hasPlanner {
+                PlanHomeView(model: environment.model, isDemo: environment.isDemo)
             } else {
                 HomeView(model: environment.model, liveDataSetUp: environment.liveDataSetUp, isDemo: environment.isDemo)
             }

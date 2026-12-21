@@ -70,9 +70,9 @@ sealed class RttEndpoint {
          * prefix, so `127.0.0.1.evil.com` and `http://localhost@evil.com` fail). No userinfo, query or fragment (even an
          * empty `?` or `#`); trailing slashes are stripped; scheme and host are lowercased (path case is kept).
          */
-        fun validatedBaseUrl(raw: String?, isDebug: Boolean): String? {
+        fun validatedBaseUrl(raw: String?, isDebug: Boolean, placeholder: String = PLACEHOLDER): String? {
             val text = raw?.trim() ?: return null
-            if (text.isEmpty() || text == PLACEHOLDER) return null
+            if (text.isEmpty() || text == placeholder) return null
             // URI reports an empty query/fragment as absent in some forms, so reject the delimiters outright.
             if (text.contains('?') || text.contains('#')) return null
             val uri = try { URI(text) } catch (e: URISyntaxException) { return null }
@@ -90,7 +90,7 @@ sealed class RttEndpoint {
         }
 
         /** Reads the BuildConfig value: null for nothing, whitespace, or the unexpanded placeholder. */
-        fun parseBuildValue(raw: String?): String? =
-            raw?.trim()?.takeIf { it.isNotEmpty() && it != PLACEHOLDER }
+        fun parseBuildValue(raw: String?, placeholder: String = PLACEHOLDER): String? =
+            raw?.trim()?.takeIf { it.isNotEmpty() && it != placeholder }
     }
 }

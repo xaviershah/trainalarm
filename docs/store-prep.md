@@ -100,6 +100,16 @@ it needs a real device. UNPROVEN: background restart, battery and exact-alarm de
 | Sold or shared for ads | No. |
 | Deletion | Removing the app removes everything; there is no server-side user data. |
 
+**Route search addition (DRAFT, needs Xavier's confirmation; applies only if a build ships with the planner on):**
+
+| Question | Answer |
+|---|---|
+| Data sent off the device by journey search | The coordinates of the two chosen stations (from the bundled station list, not the phone), the date and the time of the search go to the journey planner. The device's own location is never sent. The planner host also sees the device's IP address. |
+| Data stored on the device | Saved journeys, recent searches (last 8 station pairs), past journeys (last 50) and the progress of a journey with changes. No location. |
+| Credits to show | "Journey plans: Transitous (MOTIS)" (link to transitous.org/sources) and "Powered by National Rail Enquiries", plus the in-app privacy line "Journey searches send the coordinates of the two stations, the date and the time to the journey planner. Your own location is never sent." (all in Settings > About, only when the planner is on). |
+
+The station coordinates, date and time reveal an intended journey, like the train-times query above: treat them the same way in the App Privacy labels. **Xavier decides the labels and the wording.**
+
 Apple App Privacy: declare Location > Precise Location only if it leaves the device; it does not, so "Data Not Collected" may apply to location.
 The journey query is the part to review: stations and time window sent to a server could count as "Other User Content / Usage Data". **Xavier
 decides the exact labels**; these are my reading of the code, not legal advice, and a reverse proxy in front of the proxy may log query strings
@@ -134,6 +144,8 @@ Host this at a public URL and put the URL in both stores. Replace every bracket.
 >
 > **Train data.** Train times are provided by Realtime Trains (realtimetrains.co.uk) under its terms.
 >
+> **Journey search.** **[DRAFT, only if the planner ships: confirm the wording]** When you search for a journey, the app sends the coordinates of the two stations, the date and the time to a journey planner (**[HOSTING: WHO RUNS IT]**). Your own location is never sent. Journey plans use Transitous (MOTIS) and timetable data "Powered by National Rail Enquiries". Saved journeys, recent searches and past journeys stay on your phone.
+>
 > **Children.** The app is not aimed at children and collects no personal data from anyone.
 >
 > **Your rights.** **[UK GDPR RIGHTS AND HOW TO CONTACT YOU: confirm with a legal source before publishing]**
@@ -152,4 +164,5 @@ Points the policy depends on, to re-check at submission:
 - Decide the reviewer path for Apple (no demo in Release; the live proxy must be up), and whether `USE_EXACT_ALARM` or `SCHEDULE_EXACT_ALARM` stays.
 - Decide about `ACCESS_BACKGROUND_LOCATION` (declaration + video, or drop the row).
 - Record the Android declaration video on a real device; take real store screenshots.
+- Confirm or change the route-search privacy answers and the journey-search paragraph in section 5 (drafts), and the Transitous and National Rail credits.
 - Add a privacy manifest to the iOS app (small change; ask for it as the next task) and enter the privacy answers in both consoles.

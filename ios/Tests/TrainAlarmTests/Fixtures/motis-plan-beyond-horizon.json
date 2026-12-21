@@ -1,0 +1,19 @@
+{
+ "direct": [],
+ "from": {
+  "lat": 51.458786,
+  "lon": -0.971863,
+  "name": "START",
+  "vertexType": "NORMAL"
+ },
+ "itineraries": [],
+ "nextPageCursor": "LATER|1815120000",
+ "previousPageCursor": "EARLIER|1815120000",
+ "requestParameters": {},
+ "to": {
+  "lat": 51.515996,
+  "lon": -0.176174,
+  "name": "END",
+  "vertexType": "NORMAL"
+ }
+}

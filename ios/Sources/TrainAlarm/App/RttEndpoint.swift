@@ -43,9 +43,11 @@ enum RttEndpoint: Equatable {
     /// exact hosts localhost, 127.0.0.1 and [::1] (the host is read from URLComponents, never matched as a string
     /// prefix, so `127.0.0.1.evil.com` and `http://localhost@evil.com` fail). No userinfo, query or fragment (even
     /// an empty `?` or `#`); trailing slashes are stripped; scheme and host are lowercased (path case is kept).
-    static func validatedBaseURL(_ raw: String?, isDebug: Bool) -> URL? {
+    static let proxyPlaceholder = "$(RTT_PROXY_BASE_URL)"
+
+    static func validatedBaseURL(_ raw: String?, isDebug: Bool, placeholder: String = RttEndpoint.proxyPlaceholder) -> URL? {
         guard let text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
-              text != "$(RTT_PROXY_BASE_URL)",
+              text != placeholder,
               var components = URLComponents(string: text),
               let scheme = components.scheme?.lowercased(),
               let host = components.host?.lowercased(), !host.isEmpty,
@@ -63,9 +65,9 @@ enum RttEndpoint: Equatable {
     }
 
     /// Reads the Info.plist value: nil for nothing, whitespace, or the unexpanded build-setting placeholder.
-    static func parseBuildValue(_ raw: Any?) -> String? {
+    static func parseBuildValue(_ raw: Any?, placeholder: String = RttEndpoint.proxyPlaceholder) -> String? {
         guard let text = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty, text != "$(RTT_PROXY_BASE_URL)" else { return nil }
+              !text.isEmpty, text != placeholder else { return nil }
         return text
     }
 

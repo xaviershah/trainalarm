@@ -38,6 +38,7 @@ import com.trainalarm.app.SessionPhase
 import com.trainalarm.app.TimeText
 import com.trainalarm.app.model.Service
 import com.trainalarm.app.model.Station
+import com.trainalarm.app.planning.PlanText
 import com.trainalarm.app.theme.Anton
 import com.trainalarm.app.theme.LocalColors
 import java.time.Instant
@@ -65,7 +66,13 @@ fun HomeScreen(model: SessionModel, liveDataSetUp: Boolean, isDemo: Boolean) {
         if (liveDataSetUp) BoardSection(model) else SetupCard()
     }
     }
-    picking?.let { isFrom -> StationSearchSheet(model, isFrom) { picking = null } }
+    picking?.let { isFrom ->
+        StationSearchSheet(
+            model, if (isFrom) PlanText.FROM_TITLE else PlanText.TO_TITLE, if (isFrom) PlanText.FROM_PROMPT else PlanText.TO_PROMPT,
+            onPick = { station -> if (isFrom) model.selectFrom(station) else model.selectTo(station) },
+            onDismiss = { picking = null }
+        )
+    }
     if (model.phase == SessionPhase.Confirming) ConfirmSheet(model)
 }
 
@@ -110,8 +117,9 @@ private fun SetupCard() {
     }
 }
 
+/** The live board, shared with the Plan tab's "Live departures". */
 @Composable
-private fun BoardSection(model: SessionModel) {
+internal fun BoardSection(model: SessionModel) {
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

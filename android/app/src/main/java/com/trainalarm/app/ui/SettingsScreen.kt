@@ -169,6 +169,11 @@ fun SettingsScreen(model: SessionModel, settings: SettingsStore) {
             CreditLink(Credits.SITE_TEXT, Credits.SITE_URL, Credits.SITE_LABEL)
             CreditLink(Credits.TERMS_TEXT, Credits.TERMS_URL, Credits.TERMS_LABEL)
             Text(Credits.MAP_TEXT, fontSize = 13.sp, color = c.text, modifier = Modifier.semantics { contentDescription = Credits.MAP_LABEL })
+            if (model.hasPlanner) {
+                CreditLink(Credits.PLANNER_TEXT, Credits.PLANNER_URL, Credits.PLANNER_LABEL)
+                Text(Credits.NRE_TEXT, fontSize = 13.sp, color = c.text)
+                Text(Credits.PLANNER_PRIVACY_TEXT, fontSize = 13.sp, color = c.muted)
+            }
             Text("Version ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = c.muted)
         }
         if (BuildConfig.DEBUG) {

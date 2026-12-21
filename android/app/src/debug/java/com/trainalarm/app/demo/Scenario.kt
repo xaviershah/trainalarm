@@ -1,6 +1,9 @@
 package com.trainalarm.app.demo
 
 import com.trainalarm.app.BoardState
+import com.trainalarm.app.PlanState
+import com.trainalarm.app.PlanningDependencies
+import com.trainalarm.app.planning.PlanProgress
 import com.trainalarm.app.SessionModel
 import com.trainalarm.app.SettingsStore
 import com.trainalarm.app.provider.StationDirectory
@@ -17,7 +20,10 @@ enum class Scenario(val argument: String) {
     HOME("home"), BOARD("board"), CONFIRM("confirm"), TRACKING("tracking"),
     TRACKING_LATE("tracking-late"), TRACKING_AT_STOP("tracking-at-stop"), TRACKING_LONG("tracking-long"), CANCELLED("cancelled"), DROPPED("dropped"),
     FEED_LOST("feed-lost"), ALARM_NOT_SET("alarm-not-set"), RINGING("ringing"),
-    ENDED("ended"), SETTINGS("settings");
+    ENDED("ended"), SETTINGS("settings"),
+    PLAN("plan"), PLAN_RESULTS("plan-results"), PLAN_DETAIL("plan-detail"), PLAN_EMPTY("plan-empty"), PLAN_ERROR("plan-error"), PLAN_NEXT("plan-next");
+
+    val usesPlanner: Boolean get() = this in setOf(PLAN, PLAN_RESULTS, PLAN_DETAIL, PLAN_EMPTY, PLAN_ERROR, PLAN_NEXT)
 
     val opensSettings: Boolean get() = this == SETTINGS
 
@@ -32,8 +38,12 @@ enum class Scenario(val argument: String) {
     val usesLongRoute: Boolean get() = this == TRACKING_LONG
 
     /** Drives the model from its empty state to this scenario, using the demo trains from KGX to EDB. */
-    suspend fun apply(model: SessionModel, settings: SettingsStore, directory: StationDirectory, now: Instant) {
+    suspend fun apply(
+        model: SessionModel, settings: SettingsStore, directory: StationDirectory, now: Instant,
+        planning: PlanningDependencies = PlanningDependencies()
+    ) {
         if (this == SETTINGS) settings.setDefaultLeadMinutes(SETTINGS_LEAD)
+        if (usesPlanner) { applyPlan(model, directory, planning); return }
         if (this == HOME || this == SETTINGS) return
         val from = directory.station("KGX") ?: return
         val to = directory.station("EDB") ?: return
@@ -58,6 +68,28 @@ enum class Scenario(val argument: String) {
             ALARM_NOT_SET -> model.handle(TrackerEvent.AlarmSchedulingFailed(alarm, "demo"))
             RINGING -> model.alarmRang()
             ENDED -> model.handle(TrackerEvent.Arrived(now))
+            else -> Unit
+        }
+    }
+
+    private suspend fun applyPlan(model: SessionModel, directory: StationDirectory, planning: PlanningDependencies) {
+        model.setPlanFrom(directory.station("KGX")); model.setPlanTo(directory.station("EDB"))
+        when (this) {
+            PLAN_RESULTS, PLAN_EMPTY, PLAN_ERROR -> model.searchPlans()
+            PLAN_DETAIL -> {
+                model.searchPlans()
+                val loaded = model.planState as? PlanState.Loaded
+                if (loaded != null) model.selectJourney(loaded.journeys.firstOrNull { it.changes == 1 } ?: loaded.journeys.firstOrNull())
+            }
+            PLAN_NEXT -> {
+                model.searchPlans()
+                val j = (model.planState as? PlanState.Loaded)?.journeys?.firstOrNull { it.changes == 1 }
+                val next = j?.nextTrainLegIndex(0)
+                if (j != null && next != null) {
+                    planning.progress.save(PlanProgress(j, next))
+                    model.reloadPlanStores()
+                }
+            }
             else -> Unit
         }
     }

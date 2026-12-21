@@ -16,6 +16,13 @@ import com.trainalarm.app.tracking.TrackerEvent
 import com.trainalarm.app.alarm.ExactAlarmScheduler
 import com.trainalarm.app.alarm.SystemExactAlarmGateway
 import com.trainalarm.app.demo.DemoEntry
+import com.trainalarm.app.planning.KeyValuesJourneyHistoryStore
+import com.trainalarm.app.planning.KeyValuesPlanProgressStore
+import com.trainalarm.app.planning.KeyValuesRecentSearchStore
+import com.trainalarm.app.planning.KeyValuesSavedJourneyStore
+import com.trainalarm.app.planning.PlannerEndpoint
+import com.trainalarm.app.planning.PlannerEntry
+import com.trainalarm.app.planning.makePlanner
 import com.trainalarm.app.model.Service
 import com.trainalarm.app.model.Station
 import com.trainalarm.app.provider.AccessTokenSource
@@ -115,6 +122,9 @@ class AppEnvironment private constructor(
                 locationSource = LoggingLocationSource(location, fieldLog)
                 alarms = LoggingScheduler(alarms, fieldLog)
             }
+            val plannerEndpoint = PlannerEndpoint.resolve(BuildConfig.PLANNER_BASE_URL, BuildConfig.DEBUG, PlannerEntry.publicBaseUrl)
+            val userAgent = PlannerEndpoint.userAgent(BuildConfig.VERSION_NAME, RttEndpoint.parseBuildValue(BuildConfig.PLANNER_CONTACT, "\$(PLANNER_CONTACT)"))
+            val planner = plannerEndpoint.makePlanner(directory, userAgent)
             val model = SessionModel(
                 provider = DirectoryBackedProvider(base, directory),
                 scheduler = alarms,
@@ -125,7 +135,11 @@ class AppEnvironment private constructor(
                 onTrackerEvent = fieldLog?.let { sink -> { event: TrackerEvent -> sink.log(FieldLogFormat.event(event)) } },
                 activeJourneys = KeyValuesActiveJourneyStore(keyValues),
                 battery = SystemBatteryOptimisation(context),
-                backgroundHost = ServiceBackgroundHost(context)
+                backgroundHost = ServiceBackgroundHost(context),
+                planning = PlanningDependencies(
+                    planner, KeyValuesSavedJourneyStore(keyValues), KeyValuesRecentSearchStore(keyValues),
+                    KeyValuesJourneyHistoryStore(keyValues), KeyValuesPlanProgressStore(keyValues)
+                )
             )
             scope.launch { AlarmEvents.ringing.collect { if (it) model.alarmRang() } }
             return AppEnvironment(model, settings, prompter, endpoint.liveDataSetUp, false, false, null, scope)

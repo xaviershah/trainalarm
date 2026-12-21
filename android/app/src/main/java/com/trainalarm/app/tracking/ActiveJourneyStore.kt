@@ -4,6 +4,9 @@ import com.trainalarm.app.KeyValues
 import java.time.Instant
 import org.json.JSONObject
 
+/** Which leg of which followed plan a tracked journey is (absent in older records). */
+data class PlanRef(val journeyId: String, val legIndex: Int)
+
 /** What is kept so a killed app can pick a journey up again. Epoch instants only; no token or location. */
 data class ActiveJourneyRecord(
     val serviceId: String,
@@ -12,7 +15,9 @@ data class ActiveJourneyRecord(
     val leadMinutes: Int,
     /** The accepted alarm fire time. */
     val alarmAt: Instant,
-    val eta: Instant?
+    val eta: Instant?,
+    /** Set when the journey is one leg of a followed plan; null for an ordinary tracked train. */
+    val planRef: PlanRef? = null
 )
 
 interface ActiveJourneyStoring {
@@ -34,7 +39,8 @@ class KeyValuesActiveJourneyStore(private val store: KeyValues) : ActiveJourneyS
                 destinationId = json.getString("destinationId"),
                 leadMinutes = json.getInt("leadMinutes"),
                 alarmAt = Instant.ofEpochSecond(json.getLong("alarmAt")),
-                eta = if (json.has("eta") && !json.isNull("eta")) Instant.ofEpochSecond(json.getLong("eta")) else null
+                eta = if (json.has("eta") && !json.isNull("eta")) Instant.ofEpochSecond(json.getLong("eta")) else null,
+                planRef = if (json.has("planJourneyId") && !json.isNull("planJourneyId")) PlanRef(json.getString("planJourneyId"), json.getInt("planLegIndex")) else null
             )
         } catch (e: Exception) {
             null
@@ -49,6 +55,7 @@ class KeyValuesActiveJourneyStore(private val store: KeyValues) : ActiveJourneyS
             .put("leadMinutes", record.leadMinutes)
             .put("alarmAt", record.alarmAt.epochSecond)
         record.eta?.let { json.put("eta", it.epochSecond) }
+        record.planRef?.let { json.put("planJourneyId", it.journeyId).put("planLegIndex", it.legIndex) }
         store.putString(KEY, json.toString())
     }
 

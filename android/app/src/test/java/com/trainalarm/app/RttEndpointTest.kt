@@ -203,4 +203,11 @@ class RttEndpointTest {
         assertEquals(RttEndpoint.Unavailable, RttEndpoint.fromConfig("", false, { read = true; "tok" }, "https://evil.example.com"))
         assertFalse(read)
     }
+
+    @Test fun theValidatorTakesItsPlaceholderAsAParameter() {
+        assertNull(RttEndpoint.validatedBaseUrl("\$(PLANNER_BASE_URL)", isDebug = true, placeholder = "\$(PLANNER_BASE_URL)"))
+        assertNull(RttEndpoint.parseBuildValue("\$(PLANNER_BASE_URL)", "\$(PLANNER_BASE_URL)"))
+        assertEquals("https://x.example.com", RttEndpoint.parseBuildValue(" https://x.example.com ", "\$(PLANNER_BASE_URL)"))
+        assertNull(RttEndpoint.validatedBaseUrl("\$(RTT_PROXY_BASE_URL)", isDebug = false))   // the default is unchanged
+    }
 }

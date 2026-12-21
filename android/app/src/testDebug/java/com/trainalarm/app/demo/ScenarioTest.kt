@@ -3,6 +3,7 @@ package com.trainalarm.app.demo
 import com.trainalarm.app.AppTab
 import com.trainalarm.app.EndReason
 import com.trainalarm.app.NavigationModel
+import com.trainalarm.app.PlanState
 import com.trainalarm.app.BoardState
 import com.trainalarm.app.SessionModel
 import com.trainalarm.app.SessionPhase
@@ -68,7 +69,7 @@ class ScenarioTest {
 
     @Test fun everyScenarioNameRoundTrips() {
         for (s in Scenario.values()) assertEquals(s, Scenario.from(s.argument))
-        assertEquals(14, Scenario.values().size)
+        assertEquals(20, Scenario.values().size)   // 14 original + 6 plan scenarios
     }
 
     @Test fun demoBoardHasThreeTrainsOneCancelledAndOnlyFromKingsCross() = runBlocking<Unit> {
@@ -243,6 +244,8 @@ class ScenarioTest {
             Scenario.TRACKING_LONG to AppTab.JOURNEY, Scenario.CANCELLED to AppTab.JOURNEY, Scenario.DROPPED to AppTab.JOURNEY,
             Scenario.FEED_LOST to AppTab.JOURNEY, Scenario.ALARM_NOT_SET to AppTab.JOURNEY,
             Scenario.RINGING to AppTab.JOURNEY, Scenario.ENDED to AppTab.JOURNEY, Scenario.SETTINGS to AppTab.SETTINGS,
+            Scenario.PLAN to AppTab.PLAN, Scenario.PLAN_RESULTS to AppTab.PLAN, Scenario.PLAN_DETAIL to AppTab.PLAN,
+            Scenario.PLAN_EMPTY to AppTab.PLAN, Scenario.PLAN_ERROR to AppTab.PLAN, Scenario.PLAN_NEXT to AppTab.PLAN,
         )
         assertEquals("give every scenario a tab", Scenario.values().toSet(), expected.keys)
         for (scenario in Scenario.values()) {
@@ -252,5 +255,48 @@ class ScenarioTest {
             assertEquals("scenario ${scenario.argument}", expected[scenario], navigation.tabs.selected)
             if (model.phase == SessionPhase.Tracking || model.phase == SessionPhase.Ringing) model.imOff()
         }
+    }
+
+    private val planScenarios = setOf(Scenario.PLAN, Scenario.PLAN_RESULTS, Scenario.PLAN_DETAIL, Scenario.PLAN_EMPTY, Scenario.PLAN_ERROR, Scenario.PLAN_NEXT)
+
+    private suspend fun runPlan(scope: CoroutineScope, scenario: Scenario): SessionModel {
+        val directory = StationDirectory.parse(json)
+        val clock = FakeClock(start)
+        val settings = SettingsStore(MemoryKeyValues())
+        val planning = DemoPlanning.make(directory, { clock.now() }, scenario)
+        val model = SessionModel(DemoProvider(clock), NoopAlarmScheduler(), directory, FakeLocationSource(), clock, DemoPermissions(), settings, scope, planning = planning)
+        scenario.apply(model, settings, directory, clock.now(), planning)
+        return model
+    }
+
+    @Test fun onlyThePlanScenariosUseAPlanner() {
+        for (s in Scenario.values()) assertEquals(s.argument, s in planScenarios, s.usesPlanner)
+        assertEquals(Scenario.PLAN_RESULTS, Scenario.from("plan-results"))
+        assertEquals(14, Scenario.values().count { !it.usesPlanner })
+    }
+
+    @Test fun planScenarioSeedsTheStores() = runBlocking<Unit> {
+        val model = runPlan(this, Scenario.PLAN)
+        assertEquals(1, model.saved.size)
+        assertEquals(2, model.recents.size)
+    }
+
+    @Test fun planResultsLeavesFiveJourneysAndNoActiveJourney() = runBlocking<Unit> {
+        val model = runPlan(this, Scenario.PLAN_RESULTS)
+        assertEquals(5, (model.planState as PlanState.Loaded).journeys.size)
+        assertEquals(SessionPhase.Selecting, model.phase)
+    }
+
+    @Test fun planDetailSelectsAChangeJourney() = runBlocking<Unit> {
+        assertEquals(1, runPlan(this, Scenario.PLAN_DETAIL).selectedJourney?.changes)
+    }
+
+    @Test fun planNextShowsTheOffer() = runBlocking<Unit> {
+        assertNotNull(runPlan(this, Scenario.PLAN_NEXT).nextOffer)
+    }
+
+    @Test fun planEmptyAndPlanError() = runBlocking<Unit> {
+        assertEquals(PlanState.Empty, runPlan(this, Scenario.PLAN_EMPTY).planState)
+        assertTrue(runPlan(this, Scenario.PLAN_ERROR).planState is PlanState.Failed)
     }
 }

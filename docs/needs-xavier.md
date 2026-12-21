@@ -14,6 +14,18 @@ Built and unit-tested on both platforms; nothing has run on a phone.
   `ACCESS_BACKGROUND_LOCATION` Android row. Play treats that permission as restricted and will want a declaration and video: that, and AlarmKit
   review, belong to Stage 7 (mentioned only).
 
+## Route search (planner)
+
+Built on both platforms; nothing run on a phone (`docs/device-test-route-search.md`, every row NOT RUN). Decisions only Xavier can take:
+
+- Decide: is TrainAlarm open source and non-commercial, or commercial? The public Transitous server's terms allow only the first; it decides whether the public server can ever be used outside development.
+- Decide how to get a legal planner for a shipped app: self-host MOTIS (the GB timetable, roughly a small server; the planned RTT proxy host could carry it), ask Transitous for written permission, or wait for the official National Rail journey planner (RTJP). Send back: the choice, and the https base URL if self-hosted.
+- Supply `PLANNER_CONTACT` (an email or URL) for the `User-Agent`: blank today, never invented. iOS `ios/Config/Planner.xcconfig`; Android `-Pplanner.contact=`.
+- Set `PLANNER_BASE_URL` for Release builds (iOS `Planner.xcconfig`, Android `-Pplanner.baseUrl=`); without it a Release build ships with the planner off.
+- Confirm the privacy wording: "Journey searches send the coordinates of the two stations, the date and the time to the journey planner. Your own location is never sent." Also the store answers in `docs/store-prep.md`.
+- Merge order: PR #25 (home and map) first, then the route-search PR, then PR #23 to main is your call.
+- Run `docs/device-test-route-search.md` on the iPhone and, when one exists, an Android phone. Optionally run `python3 -I tools/planner/probe.py check` again before relying on the planner.
+
 ## RTT proxy and closed beta (see `docs/release-prep.md`)
 
 The reference proxy and the apps' proxy mode are built and unit-tested; nothing is deployed and no real RTT call has gone through the proxy.

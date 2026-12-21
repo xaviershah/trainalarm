@@ -27,7 +27,7 @@ final class SessionModelNearestTests: XCTestCase {
     override func setUp() { suite = "nearest-test-\(UUID().uuidString)" }
     override func tearDown() { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
 
-    private func make() throws -> Harness {
+    private func make(planning: PlanningDependencies = PlanningDependencies(planner: nil)) throws -> Harness {
         let provider = SessionModelTests.ScriptedProvider()
         provider.board = .success([ServiceBuilder.happyPath()])
         let location = FakeLocationSource()
@@ -37,12 +37,42 @@ final class SessionModelNearestTests: XCTestCase {
         let model = SessionModel(provider: provider, scheduler: FakeAlarmScheduler(),
                                  directory: try StationDirectory.parse(Data(json.utf8)), location: location, clock: clock,
                                  permissions: permissions, settings: SettingsStore(defaults: UserDefaults(suiteName: suite)!),
-                                 locationControl: control)
+                                 locationControl: control, planning: planning)
         return Harness(model: model, provider: provider, location: location, control: control, permissions: permissions, clock: clock)
     }
 
     private func fix(_ lat: Double, _ lon: Double, accuracy: Double = 20, at time: String = "07:00:00") -> LocationFix {
         LocationFix(latitude: lat, longitude: lon, timestamp: ServiceBuilder.time(time), accuracy: accuracy)
+    }
+
+    // Plan flow: the chip fills planFrom only, and only on a genuine success.
+    func testPlanNearestSetsPlanFromAndLeavesTheLivePairAlone() async throws {
+        let h = try make(planning: PlanningDependencies(planner: FakePlanner()))
+        h.location.fix = fix(51.32, -0.56)
+        await h.model.useNearestStationForPlan()
+        XCTAssertEqual(h.model.planFrom?.id, "WOK")
+        XCTAssertNil(h.model.from); XCTAssertNil(h.model.to)
+        XCTAssertEqual(h.control.stopped, 1)
+    }
+
+    func testPlanNearestFailureLeavesPlanFromUnchanged() async throws {
+        let h = try make(planning: PlanningDependencies(planner: FakePlanner()))
+        h.model.setPlanFrom(try StationDirectory.parse(Data(json.utf8)).station(crs: "BSK"))
+        h.permissions.statuses[.location] = .denied
+        await h.model.useNearestStationForPlan()
+        XCTAssertEqual(h.model.planFrom?.id, "BSK")
+        XCTAssertEqual(h.model.nearestFailure, .permissionDenied)
+    }
+
+    func testPlanNearestNeverCopiesAStaleLiveFrom() async throws {
+        let h = try make(planning: PlanningDependencies(planner: FakePlanner()))
+        h.location.fix = fix(51.32, -0.56)
+        await h.model.useNearestStation()                      // live board now has WOK from an earlier lookup
+        XCTAssertEqual(h.model.from?.id, "WOK")
+        h.permissions.statuses[.location] = .denied            // the plan lookup fails
+        await h.model.useNearestStationForPlan()
+        XCTAssertNil(h.model.planFrom, "a failed lookup must not copy the old live From")
+        XCTAssertEqual(h.model.nearestFailure, .permissionDenied)
     }
 
     func testNearestFillsFromAndStopsTheGps() async throws {

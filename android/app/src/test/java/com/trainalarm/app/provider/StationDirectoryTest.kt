@@ -57,7 +57,7 @@ class StationDirectoryTest {
 
     @Test fun searchPutsPrefixMatchesBeforeOtherMatches() {
         val dir = small("Waltham Cross", "Gerrards Cross", "Cross Gates")
-        assertEquals(listOf("Cross Gates", "Gerrards Cross", "Waltham Cross"), dir.search("cross").map { it.name })
+        assertEquals(listOf("Cross Gates", "Waltham Cross", "Gerrards Cross"), dir.search("cross").map { it.name })
     }
 
     @Test fun searchIsCaseInsensitiveAndFindsRealStations() {

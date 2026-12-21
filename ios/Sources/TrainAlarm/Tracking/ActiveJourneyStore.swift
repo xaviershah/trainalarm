@@ -1,5 +1,11 @@
 import Foundation
 
+/// Which leg of which followed plan a tracked journey is (decode-compatible: absent in older records).
+struct PlanRef: Codable, Equatable {
+    var journeyId: String
+    var legIndex: Int
+}
+
 /// What is kept so a killed app can pick a journey up again. Epoch instants only; no token or location.
 struct ActiveJourneyRecord: Codable, Equatable {
     var serviceId: String
@@ -9,6 +15,8 @@ struct ActiveJourneyRecord: Codable, Equatable {
     /// The accepted alarm fire time.
     var alarmAt: Date
     var eta: Date?
+    /// Set when the journey is one leg of a followed plan; nil for an ordinary tracked train.
+    var planRef: PlanRef? = nil
 }
 
 protocol ActiveJourneyStoring {

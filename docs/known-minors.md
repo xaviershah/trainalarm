@@ -46,8 +46,22 @@ it came from; the fast-track items are also in `docs/fast-track-log.md`.
 - The Settings map credit and the iOS broken-tiles screenshot have only been seen in the simulator. Real tiles have never been seen.
 - MapLibre ornaments (attribution and info) may be reachable by VoiceOver on iOS; the map view itself is hidden from it.
 
+## From route search (Plan tab)
+Deferred in review, all accepted. Nothing here has run on a phone; Android UI never seen running (no emulator on the build machine: verified by build and unit tests only).
+- Station ranking: Swift and Kotlin letter/digit and lowercase rules differ for non-ASCII queries (names are ASCII; no diacritic folding); the Android named-cases check is weak if a station is missing (the exact table test covers it).
+- Mapper: no mutation tests for a missing trip id, an unparsable time, a 0-minute boundary or a non-train leg mid-itinerary; Swift and Kotlin differ on odd JSON input (real data is all `Z` strings); a journey with no train legs is nil on iOS and throws on Android.
+- Planner client: the iOS timeout test asserts only `.network`; Android's timeout rests on the existing 10 s transport.
+- Stores: the plan-progress expiry uses `<=` and is untested at the exact edge; no tests for corrupt progress data or the in-memory doubles; Android decoding is more lenient than iOS; `expiresAt` indexes the legs unchecked (callers check `isConsistent`).
+- Leg matcher: a cancelled service with scheduled times would match (no cancelled check); iOS does not record the service date; the planner UID date and the leg's London day can differ across midnight; an iOS URLSession cancellation may surface as `ProviderError.network`, so it can be treated as not found. The UID route against live RTT is unverified (the board route is the assumed one).
+- Session model (iOS): the in-flight platform fill test depends on MainActor ordering; no test for a second arrival bumping the generation; a Track tap during the cooldown is ignored (the screens show it disabled); `loadMorePlans` swallows errors; `SessionModel.swift` grew by about 230 dense lines (consider a `SessionModel+Plan.swift`); `platformFillTask` is not Debug-gated (read-only handle).
+- Session model (Android): a rebuilt offer after `resetBoard` has no platform until the next reload.
+- Wiring: the tab-landing tests build the model with no planner; iOS `PlannerEndpoint.demo` is reachable only through `resolve(demo: true)`; demo data has no BST test (relative dates); non-plan scenarios get no planner on purpose.
+- iOS screens: mixed clock sources (TimelineView date vs the model clock); duplication with the Home station field, chip and confirm sheet; the whole detail list sits inside a 1 s TimelineView; Track availability tests lack the not-today vs cooldown precedence, London midnight and BST edges and `blockedUntil == now`; no test that the Plan flow never calls `selectFrom`/`selectTo`; the journey detail title and the "When" picker label are literals (should use PlanText); option rows lost their two-line operator limit; hero and journey titles are capped at xxxLarge; minute truncation may leave a time up to 59 s in the past; nearest-station tests sit in `SessionModelNearestTests`.
+- Android screens: one 1 s ticker per train block; the nearest chip is duplicated; the Track caption is not linked for TalkBack; `PlanText` tests compare literal to literal; no Compose UI tests; the past-time clamp has a midnight-crossing edge; no UI test for back or rotation; Back from a results list leaves the app (the model has no public clear-results action).
+- Android UI: **not seen** (no emulator). The `android.sh` screenshot script has never been run.
+
 ## Needs a device before anyone can say more
 - Everything about background tracking, the alarm on a store build, and the timeline on a real ride (`docs/device-test-stage5.md`).
 
 ## Next after home and map
-- Route search with changes is the next feature and needs its own spec. RTT has no journey planner, so it needs a timetable-based backend. Xavier liked the Trainline-style mockup canvas "TrainAlarm: Trainline-style route search with changes". Not started.
+- Route search with changes is built (see above and the route-search design spec (first commit of the route-search PR; removed from the tree on merge)); it needs the device run in `docs/device-test-route-search.md` and Xavier's planner decisions in `docs/needs-xavier.md`.

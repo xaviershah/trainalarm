@@ -160,6 +160,8 @@ fun EndedScreen(model: SessionModel, reason: EndReason) {
     }
     Column(Modifier.fillMaxSize().padding(18.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
         StateCardView(card)
+        val offer = model.nextOffer
+        if (reason == EndReason.ARRIVED && offer != null) NextTrainCard(model, offer)
         BigButton("Back to start", { model.returnHome() }, style = ButtonStyle.GHOST)
     }
 }

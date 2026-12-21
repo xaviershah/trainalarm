@@ -5,3 +5,9 @@
 // Debug: optional proxy URL, used when there is no RTT token (a token wins over this; the -trainalarm-proxy-url launch argument wins over both).
 RTT_PROXY_BASE_URL =
 #include? "Proxy.xcconfig"
+
+// Journey planner (route search): see Planner.xcconfig.example. Empty here means: Debug uses the public Transitous
+// server (developer builds only), Release has no planner and the Plan tab shows today's live board.
+PLANNER_BASE_URL =
+PLANNER_CONTACT =
+#include? "Planner.xcconfig"

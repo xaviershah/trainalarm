@@ -47,15 +47,17 @@ struct AppEnvironment {
             // The demo has its own clock (`-demo-speed N` makes it faster) and an alarm that tells the app when it rings.
             let demoClock = DemoClock(speed: Scenario.speed(from: arguments))
             let ring = RingBox()
+            let planning = DemoPlanning.make(directory: directory, now: demoClock.now, scenario: scenario)
             let model = SessionModel(
                 provider: DirectoryBackedProvider(base: DemoProvider(clock: demoClock, underway: scenario?.trainIsUnderway ?? false, atStop: scenario?.trainIsAtStop ?? false, long: scenario?.usesLongRoute ?? false), directory: directory),
                 scheduler: DemoAlarmScheduler(clock: demoClock) { ring.handler?() }, directory: directory, location: location,
-                clock: demoClock, permissions: DemoPermissions(), settings: settings, locationControl: location)
+                clock: demoClock, permissions: DemoPermissions(), settings: settings, locationControl: location,
+                planning: (scenario?.usesPlanner ?? true) ? planning : PlanningDependencies(planner: nil))
             ring.handler = { [weak model] in model?.alarmRang() }
             return AppEnvironment(
                 model: model, settings: settings, liveDataSetUp: true, isDemo: true,
                 opensSettings: scenario?.opensSettings ?? false,
-                applyScenario: scenario.map { s in { await s.apply(to: model, settings: settings, directory: directory, now: Date()) } })
+                applyScenario: scenario.map { s in { await s.apply(to: model, settings: settings, directory: directory, now: Date(), planning: planning) } })
         }
         #endif
 
@@ -86,12 +88,17 @@ struct AppEnvironment {
             locationSource = LoggingLocationSource(base: location, log: fieldLog)
             alarms = LoggingScheduler(base: alarms, log: fieldLog)
         }
+        let plannerEndpoint = PlannerEndpoint.resolve(baseURL: PlannerEndpoint.buildBaseURL, isDebug: isDebug, demo: false)
+        let planner = plannerEndpoint.makePlanner(
+            directory: directory, userAgent: PlannerEndpoint.userAgent(version: PlannerEndpoint.appVersion, contact: PlannerEndpoint.buildContact))
         let model = SessionModel(
             provider: DirectoryBackedProvider(base: base, directory: directory),
             scheduler: alarms, directory: directory, location: locationSource,
             clock: clock, permissions: SystemPermissions(), settings: settings, locationControl: location,
             onTrackerEvent: fieldLog.map { sink in { event in sink.log(FieldLogFormat.event(event)) } },
-            activeJourneys: UserDefaultsActiveJourneyStore())
+            activeJourneys: UserDefaultsActiveJourneyStore(),
+            planning: PlanningDependencies(planner: planner, saved: UserDefaultsSavedJourneyStore(), recents: UserDefaultsRecentSearchStore(),
+                                           history: UserDefaultsJourneyHistoryStore(), progress: UserDefaultsPlanProgressStore()))
         return AppEnvironment(model: model, settings: settings, liveDataSetUp: endpoint.liveDataSetUp, isDemo: false,
                               opensSettings: false, applyScenario: nil)
     }
