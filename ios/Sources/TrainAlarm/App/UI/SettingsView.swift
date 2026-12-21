@@ -44,6 +44,13 @@ struct SettingsView: View {
                     Link(Credits.termsText, destination: Credits.termsURL)
                         .font(.footnote).underline().foregroundStyle(c.text)
                         .accessibilityLabel(Credits.termsAccessibilityLabel)
+                    if model.hasPlanner {
+                        Link(Credits.plannerText, destination: Credits.plannerURL)
+                            .font(.footnote).underline().foregroundStyle(c.text)
+                            .accessibilityLabel(Credits.plannerAccessibilityLabel)
+                        Text(Credits.nreText).font(.footnote).foregroundStyle(c.text)
+                        Text(Credits.plannerPrivacyText).font(.footnote).foregroundStyle(c.muted)
+                    }
                     Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
                         .font(.footnote).foregroundStyle(c.muted)
                 }

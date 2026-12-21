@@ -1,0 +1,56 @@
+{
+ "baseUrl": "https://api.transitous.org/api/v6",
+ "files": {
+  "motis-plan-arrive-by.json": {
+   "arriveBy": "true",
+   "from": "RDG",
+   "numItineraries": "3",
+   "time": "2026-12-23T10:00:00Z",
+   "to": "PAD"
+  },
+  "motis-plan-beyond-horizon.json": {
+   "from": "RDG",
+   "numItineraries": "2",
+   "time": "2027-07-09T08:00:00Z",
+   "to": "PAD"
+  },
+  "motis-plan-bst.json": {
+   "from": "RDG",
+   "numItineraries": "3",
+   "time": "2027-03-29T06:00:00Z",
+   "to": "PAD"
+  },
+  "motis-plan-changes.json": {
+   "from": "BRI",
+   "numItineraries": "4",
+   "time": "2026-12-23T08:00:00Z",
+   "to": "NRW"
+  },
+  "motis-plan-direct-next.json": {
+   "from": "RDG",
+   "numItineraries": "4",
+   "pageCursor": "LATER|1798013880",
+   "time": "2026-12-23T08:00:00Z",
+   "to": "PAD"
+  },
+  "motis-plan-direct.json": {
+   "from": "RDG",
+   "numItineraries": "4",
+   "time": "2026-12-23T08:00:00Z",
+   "to": "PAD"
+  },
+  "motis-plan-long.json": {
+   "from": "PNZ",
+   "numItineraries": "4",
+   "time": "2026-12-23T08:00:00Z",
+   "to": "INV"
+  }
+ },
+ "fixedParams": {
+  "detailedTransfers": "false",
+  "maxPostTransitTime": "60",
+  "maxPreTransitTime": "60",
+  "transitModes": "RAIL"
+ },
+ "note": "from/to are CRS codes; the request uses their lat,lon from data/stations.json"
+}

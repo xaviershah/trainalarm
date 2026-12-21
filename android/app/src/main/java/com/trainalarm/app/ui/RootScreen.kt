@@ -53,6 +53,7 @@ fun RootScreen(environment: AppEnvironment) {
                         when (tab) {
                             AppTab.PLAN ->
                                 if (phase.hasActiveJourney) JourneyRunningScreen { navigation.select(AppTab.JOURNEY) }
+                                else if (environment.model.hasPlanner) PlanHomeScreen(environment.model, environment.isDemo)
                                 else HomeScreen(environment.model, environment.liveDataSetUp, environment.isDemo)
                             AppTab.JOURNEY -> when (phase) {
                                 SessionPhase.Tracking -> TrackingScreen(environment.model)

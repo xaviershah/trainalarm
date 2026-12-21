@@ -57,7 +57,10 @@ final class SessionModel {
     init(provider: TrainDataProvider, scheduler: AlarmScheduler, directory: StationDirectory,
          location: LocationSource, clock: TrackerClock, permissions: PermissionsGateway, settings: SettingsStore,
          locationControl: LocationControl? = nil, onTrackerEvent: ((TrackerEvent) -> Void)? = nil,
-         activeJourneys: ActiveJourneyStoring = InMemoryActiveJourneyStore()) {
+         activeJourneys: ActiveJourneyStoring = InMemoryActiveJourneyStore(),
+         planning: PlanningDependencies = PlanningDependencies(planner: nil)) {
+        self.planning = planning
+        self.matcher = LegMatcher(provider: provider, directory: directory, now: { clock.now() })
         self.activeJourneys = activeJourneys
         self.locationControl = locationControl
         self.onTrackerEvent = onTrackerEvent
@@ -68,6 +71,7 @@ final class SessionModel {
         self.clock = clock
         self.permissions = permissions
         self.settings = settings
+        reloadPlanStores()
     }
 
     // MARK: Picking
@@ -90,7 +94,13 @@ final class SessionModel {
         board = .idle
         lastBoardLoad = nil
         confirm = nil
+        invalidateMatch()
+        let hadFollowed = followed != nil
+        followed = nil            // the confirm sheet that belonged to a followed leg is gone
+        followedLegIndex = nil
+        preTrackPair = nil
         phase = .selecting
+        if hadFollowed { rebuildOffer() }   // trackLeg nulled the offer; the progress store still holds it
     }
 
     /// Loads the departures from `from` that call at `to`. Ignored within `boardCooldown` of the last
@@ -142,11 +152,17 @@ final class SessionModel {
     }
 
     func backToSelecting() {
+        invalidateMatch()
         chooseGeneration += 1
         confirm = nil
         blockedPermission = nil
         permissionWarnings = []
+        if followed != nil, let pair = preTrackPair { from = pair.0; to = pair.1 }   // a cancelled leg confirm leaves the live pair as it was
+        followed = nil
+        followedLegIndex = nil
+        preTrackPair = nil
         phase = .selecting
+        rebuildOffer()
     }
 
     func setLead(_ minutes: Int) {
@@ -196,6 +212,7 @@ final class SessionModel {
         if permissions.status(.location) == .granted { locationControl?.startJourneyTracking() }
         beginTracking(service: confirm.service, from: from, to: to, lead: lead,
                       alarmAt: alarmAt, locationOff: warnings.contains(.location), resumedFire: nil)
+        if let j = followed, let i = followedLegIndex { planning.progress.save(PlanProgress(journey: j, nextLegIndex: j.nextTrainLegIndex(after: i))) }
         settings.setDefaultLeadMinutes(lead)
         await tracker?.start()
     }
@@ -215,6 +232,8 @@ final class SessionModel {
         trackedServiceId = service.id
         liveStops = service.journey.stops
         routeChanged = false
+        lastTrackedTimes = (service.journey.stops.first { $0.station.id == from.id }?.scheduledDeparture ?? clock.now(),
+                            Self.arrival(of: service, from: from.id, to: to.id) ?? clock.now())
         let stopsProvider = StopsReportingProvider(base: provider, serviceId: service.id) { [weak self] refreshed in
             self?.serviceRefreshed(refreshed, token: token)
         }
@@ -246,6 +265,7 @@ final class SessionModel {
         if now > (record.eta ?? record.alarmAt).addingTimeInterval(Self.resumeExpiry) || record.alarmAt <= now {
             activeJourneys.clear()      // expired, or the OS already delivered the alarm: never ring twice
             locationControl?.stop()
+            rebuildOffer()              // the record that hid the next-train offer is gone
             return
         }
         resumeGeneration += 1
@@ -262,6 +282,7 @@ final class SessionModel {
         self.to = to
         confirm = ConfirmState(service: details, arrival: Self.arrival(of: details, from: from.id, to: to.id),
                                leadMinutes: record.leadMinutes)
+        if let ref = record.planRef, let p = planning.progress.load(), p.journey.id == ref.journeyId { followed = p.journey; followedLegIndex = ref.legIndex }
         beginTracking(service: details, from: from, to: to, lead: record.leadMinutes, alarmAt: record.alarmAt,
                       locationOff: permissions.status(.location) != .granted, resumedFire: record.alarmAt)
         await tracker?.start()
@@ -272,9 +293,13 @@ final class SessionModel {
 
     /// Stops the tracker, cancels the alarm and ends the session.
     func imOff() async {
+        invalidateMatch()
         endEventCollection()
         trackerGeneration += 1   // a poll still in flight must not touch the stops after this
         activeJourneys.clear()   // first, so nothing below can leave a record behind
+        nextOffer = nil
+        cancelPlatformFill()
+        planning.progress.clear()
         resumeGeneration += 1    // an in-flight resume must not start a tracker after this
         if let tracker { await tracker.stop() } else { await scheduler.cancel() }   // the tracker's stop cancels the alarm itself
         tracker = nil
@@ -291,6 +316,7 @@ final class SessionModel {
 
     /// Back to the empty picker after the session has ended.
     func returnHome() {
+        invalidateMatch()
         endEventCollection()
         nearestGeneration += 1
         resumeGeneration += 1
@@ -306,7 +332,13 @@ final class SessionModel {
         trackedServiceId = nil
         liveStops = []
         routeChanged = false
+        followed = nil
+        followedLegIndex = nil
+        selectedJourney = nil
+        matchMessage = nil
+        if let pair = preTrackPair { from = pair.0; to = pair.1; preTrackPair = nil }
         phase = .selecting
+        rebuildOffer()            // keeps `nextOffer`: it is derived from the progress store
     }
 
     // MARK: Tracker events
@@ -354,6 +386,7 @@ final class SessionModel {
             tracker = nil
             locationControl?.stop()
             end(.arrived)
+            didArrive()
             endEventCollection()   // last: this runs inside the collector, so the end-of-session work above must finish first
         }
     }
@@ -384,7 +417,8 @@ final class SessionModel {
         if let confirm, let from, let to, let lead = confirm.leadMinutes {
             activeJourneys.save(ActiveJourneyRecord(
                 serviceId: confirm.service.id, boardingId: from.id, destinationId: to.id,
-                leadMinutes: lead, alarmAt: fireAt, eta: display.eta))
+                leadMinutes: lead, alarmAt: fireAt, eta: display.eta,
+                planRef: followed.flatMap { j in followedLegIndex.map { PlanRef(journeyId: j.id, legIndex: $0) } }))
         }
     }
 
@@ -467,7 +501,12 @@ final class SessionModel {
     /// The "Nearest" chip. Asks for location only now, never re-prompts a refusal, fills From with the
     /// closest station, and stops the GPS again.
     func useNearestStation() async {
-        guard isEditable, !isFindingNearest else { return }
+        if let station = await locateNearest() { selectFrom(station) }
+    }
+
+    /// The lookup both chips share. nil on any failure (the reason is in `nearestFailure`), a station only on a fresh fix.
+    private func locateNearest() async -> Station? {
+        guard isEditable, !isFindingNearest else { return nil }
         nearestGeneration += 1
         let generation = nearestGeneration
         isFindingNearest = true
@@ -480,25 +519,280 @@ final class SessionModel {
         }
         var status = permissions.status(.location)
         if status == .notDetermined { status = await permissions.request(.location) }
-        guard generation == nearestGeneration else { return }
-        guard status == .granted else { nearestFailure = .permissionDenied; return }
+        guard generation == nearestGeneration else { return nil }
+        guard status == .granted else { nearestFailure = .permissionDenied; return nil }
         locationControl?.start()
         startedGps = true
         let maxAge = TrackerConfig(leadTime: 0, pollInterval: Self.pollInterval).maxFixAge
         for attempt in 0...Self.fixWaitAttempts {
-            guard generation == nearestGeneration else { return }
+            guard generation == nearestGeneration else { return nil }
             if let fix = location.latestFix(), fix.accuracy.isFinite,
                clock.now().timeIntervalSince(fix.timestamp) <= maxAge,
                let station = directory.nearest(latitude: fix.latitude, longitude: fix.longitude) {
-                selectFrom(station)
-                return
+                return station
             }
             if attempt == Self.fixWaitAttempts { break }
-            do { try await clock.sleep(for: Self.fixWaitInterval) } catch { return }
+            do { try await clock.sleep(for: Self.fixWaitInterval) } catch { return nil }
         }
-        guard generation == nearestGeneration else { return }
+        guard generation == nearestGeneration else { return nil }
         nearestFailure = .noFix
+        return nil
     }
+
+    // MARK: Plan flow (route search)
+
+    static let matchCooldown: TimeInterval = 20
+
+    private(set) var planFrom: Station?
+    private(set) var planTo: Station?
+    private(set) var planWhen: PlanWhen = .now
+    private(set) var planState: PlanState = .idle
+    private(set) var isPagingPlans = false
+    private(set) var selectedJourney: PlannedJourney?
+    private(set) var isMatching = false
+    private(set) var matchMessage: String?
+    private(set) var matchBlockedUntil: Date?
+    private(set) var followed: PlannedJourney?
+    private(set) var followedLegIndex: Int?
+    private(set) var nextOffer: PlanOffer?
+    private(set) var saved: [PlannedJourney] = []
+    private(set) var recents: [StationPair] = []
+    private(set) var history: [HistoryEntry] = []
+    @ObservationIgnored private var planGeneration = 0
+    /// Bumped by imOff, returnHome, backToSelecting and resetBoard; a trackLeg match carrying an older value is dropped.
+    @ObservationIgnored private var matchGeneration = 0
+    @ObservationIgnored private var preTrackPair: (Station?, Station?)?
+    @ObservationIgnored private let planning: PlanningDependencies
+    @ObservationIgnored private let matcher: LegMatcher
+
+    var hasPlanner: Bool { planning.planner != nil }
+    var canSearchPlans: Bool {
+        guard hasPlanner, !isResuming, let a = planFrom, let b = planTo else { return false }
+        return a.id != b.id && a.hasCoordinate && b.hasCoordinate
+    }
+    /// Stations of the recent searches, newest first, without repeats, for the blank station-search list.
+    var recentStations: [Station] {
+        var seen = Set<String>(), result: [Station] = []
+        for pair in recents { for id in [pair.from, pair.to] where seen.insert(id).inserted { if let s = directory.station(crs: id) { result.append(s) } } }
+        return Array(result.prefix(6))
+    }
+    func canTrackLeg(now: Date) -> Bool { !isMatching && (matchBlockedUntil.map { now >= $0 } ?? true) }
+
+    func setPlanFrom(_ station: Station?) { planFrom = station; invalidatePlans() }
+    func setPlanTo(_ station: Station?) { planTo = station; invalidatePlans() }
+    func setPlanWhen(_ when: PlanWhen) { planWhen = when; invalidatePlans() }
+    /// A station's name for display; an unknown code is shown as it is.
+    func stationName(_ crs: String) -> String { directory.station(crs: crs)?.name ?? crs }
+    /// Fills From and To from a recent search. The time is kept.
+    func usePair(_ pair: StationPair) { planFrom = directory.station(crs: pair.from); planTo = directory.station(crs: pair.to); invalidatePlans() }
+    /// The plan screen's "nearest station" chip: fills From of the plan only, and only on a genuine fix.
+    /// The live-board pair is not touched.
+    func useNearestStationForPlan() async {
+        if let station = await locateNearest() { setPlanFrom(station) }
+    }
+    func swapPlanStations() { (planFrom, planTo) = (planTo, planFrom); invalidatePlans() }
+    /// "Again" on a past journey: the same stations, leaving now.
+    func again(_ entry: HistoryEntry) {
+        planFrom = directory.station(crs: entry.from); planTo = directory.station(crs: entry.to); planWhen = .now
+        invalidatePlans()
+    }
+    /// Called when the Plan screen disappears: an in-flight search or page must not land on a screen the user left.
+    func leavePlanScreen() {
+        planGeneration += 1
+        isPagingPlans = false
+        if planState == .loading { planState = .idle }
+    }
+
+    /// A changed query drops any in-flight search or page and clears the results.
+    private func invalidatePlans() {
+        planGeneration += 1
+        planState = .idle
+        isPagingPlans = false
+        selectedJourney = nil
+        matchMessage = nil
+    }
+
+    func reloadPlanStores() {
+        // Entries naming a station the directory does not know are dropped here: the stores hold CRS codes only.
+        saved = planning.saved.load().filter { $0.legs.allSatisfy(knows) }
+        recents = planning.recents.load().filter { directory.station(crs: $0.from) != nil && directory.station(crs: $0.to) != nil }
+        history = planning.history.load().filter { directory.station(crs: $0.from) != nil && directory.station(crs: $0.to) != nil }
+        rebuildOffer()
+    }
+    private func knows(_ leg: PlannedLeg) -> Bool {
+        if case .train(let t) = leg { return directory.station(crs: t.from) != nil && directory.station(crs: t.to) != nil }
+        return true
+    }
+
+    /// The offer is derived from the progress store, so a kill, a `returnHome` or an expiry cannot lose or resurrect it wrongly.
+    private func rebuildOffer() {
+        let showable: Bool
+        switch phase { case .selecting, .ended(.arrived): showable = true; default: showable = false }
+        guard showable else { return }
+        guard activeJourneys.load() == nil, let p = planning.progress.load(), let i = p.nextLegIndex,
+              i < p.journey.legs.count, case .train(let leg) = p.journey.legs[i] else { nextOffer = nil; return }
+        if nextOffer?.journey == p.journey, nextOffer?.legIndex == i { return }
+        nextOffer = PlanOffer(journey: p.journey, legIndex: i, from: leg.from, to: leg.to, departure: leg.departure, platform: nil)
+    }
+
+    func searchPlans() async {
+        guard canSearchPlans, planState != .loading, let planner = planning.planner, let from = planFrom, let to = planTo else { return }
+        planGeneration += 1
+        let generation = planGeneration
+        planState = .loading
+        selectedJourney = nil
+        do {
+            let page = try await planner.plan(PlanQuery(from: from, to: to, when: planWhen), page: nil)
+            guard generation == planGeneration else { return }
+            planning.recents.record(StationPair(from: from.id, to: to.id))
+            reloadPlanStores()
+            planState = page.journeys.isEmpty ? .empty : .loaded(journeys: page.journeys, earlier: page.earlierToken, later: page.laterToken)
+        } catch is CancellationError {
+            if generation == planGeneration { planState = .idle }
+        } catch {
+            guard generation == planGeneration else { return }
+            planState = Self.isRateLimit(error) ? .rateLimited : .failed(Self.describe(error))
+        }
+    }
+
+    func loadMorePlans(earlier: Bool) async {
+        guard let planner = planning.planner, !isPagingPlans, case .loaded(let journeys, let e, let l) = planState,
+              let token = earlier ? e : l else { return }
+        planGeneration += 1
+        let generation = planGeneration
+        isPagingPlans = true
+        defer { if generation == planGeneration { isPagingPlans = false } }
+        do {
+            let page = try await planner.plan(token.query, page: token)
+            guard generation == planGeneration else { return }
+            let known = Set(journeys.map(\.id))
+            let added = page.journeys.filter { !known.contains($0.id) }
+            planState = .loaded(journeys: earlier ? added + journeys : journeys + added,
+                                earlier: earlier ? page.earlierToken : e, later: earlier ? l : page.laterToken)
+        } catch {
+            // A failed page keeps what is on screen; the button simply works again.
+        }
+    }
+
+    func selectJourney(_ journey: PlannedJourney?) { selectedJourney = journey; matchMessage = nil }
+
+    /// "Show live departures instead": copies the plan pair into the live-board pair and loads the board.
+    func showLiveDepartures() async {
+        guard let planFrom, let planTo, isEditable else { return }
+        selectFrom(planFrom); selectTo(planTo)
+        await loadBoard(force: true)
+    }
+
+    func save(_ journey: PlannedJourney) { planning.saved.add(journey); reloadPlanStores() }
+    func unsave(id: String) { planning.saved.remove(id: id); reloadPlanStores() }
+
+    /// Matches one planned train and, when found, shows today's confirm sheet for it.
+    func trackLeg(_ journey: PlannedJourney, legIndex: Int) async {
+        guard hasPlanner, phase == .selecting, !isResuming, canTrackLeg(now: clock.now()),
+              journey.legs.indices.contains(legIndex), case .train(let leg) = journey.legs[legIndex] else { return }
+        cancelPlatformFill()             // a Track tap wins: the background lookup must not spend more calls
+        isMatching = true
+        let matchToken = matchGeneration
+        matchMessage = nil
+        matchBlockedUntil = nil          // the guard passed, so any earlier cooldown has run out
+        defer { if matchToken == matchGeneration { isMatching = false } }   // a newer Track may own the flag now
+        do {
+            let result = try await matcher.match(leg)
+            guard matchToken == matchGeneration else { return }              // imOff, returnHome or a reset came in during the await
+            switch result {
+            case .notToday: matchMessage = PlanText.legNotToday
+            case .notFound: matchMessage = PlanText.legNotFound; coolDown(retryAfter: nil)
+            case .matched(let service):
+                guard phase == .selecting, let from = directory.station(crs: leg.from), let to = directory.station(crs: leg.to) else { return }
+                let prior = (self.from, self.to)
+                resetBoard()                                   // clears any stale followed/preTrackPair first
+                preTrackPair = prior
+                self.from = from; self.to = to
+                confirm = ConfirmState(service: service, arrival: Self.arrival(of: service, from: from.id, to: to.id), leadMinutes: settings.defaultLeadMinutes)
+                blockedPermission = nil; permissionWarnings = []
+                followed = journey; followedLegIndex = legIndex
+                nextOffer = nil
+                cancelPlatformFill()
+                phase = .confirming
+            }
+        } catch is CancellationError {
+        } catch {
+            guard matchToken == matchGeneration else { return }
+            if Self.isRateLimit(error) { matchMessage = PlanText.legRateLimited; coolDown(retryAfter: Self.retryAfter(error)) }
+            else { matchMessage = PlanText.legNotFound; coolDown(retryAfter: nil) }
+        }
+    }
+
+    /// Drops any trackLeg match still in flight: its result must not open a confirm sheet on a screen the user has left.
+    private func invalidateMatch() {
+        matchGeneration += 1
+        isMatching = false
+    }
+
+    private func coolDown(retryAfter: TimeInterval?) {
+        matchBlockedUntil = clock.now().addingTimeInterval(max(Self.matchCooldown, retryAfter ?? 0))
+    }
+
+    /// Tracks the next train of the followed plan. Works from the plan screen or straight from the ended screen.
+    func trackNextOffer() async {
+        guard let offer = nextOffer else { return }
+        if case .ended = phase { returnHome() }          // returnHome keeps the offer
+        await trackLeg(offer.journey, legIndex: offer.legIndex)
+    }
+    func dismissOffer() { cancelPlatformFill(); nextOffer = nil; planning.progress.clear() }
+
+    private static func isRateLimit(_ error: Error) -> Bool {
+        if case ProviderError.rateLimited = error { return true }
+        if case ProviderError.http(429) = error { return true }
+        return false
+    }
+    private static func retryAfter(_ error: Error) -> TimeInterval? {
+        if case ProviderError.rateLimited(let seconds) = error { return seconds }
+        return nil
+    }
+
+    /// Called from the arrival branch of `handle`, right after `end(.arrived)`.
+    private func didArrive() {
+        let now = clock.now()
+        if let journey = followed, let index = followedLegIndex {
+            if journey.nextTrainLegIndex(after: index) == nil {
+                planning.history.add(HistoryEntry(from: journey.from, to: journey.to, departure: journey.departure, arrival: journey.arrival,
+                                                  changes: journey.changes, completedAt: now))
+                planning.progress.clear()
+            }
+        } else if let from, let to, let times = lastTrackedTimes {
+            planning.history.add(HistoryEntry(from: from.id, to: to.id, departure: times.0, arrival: times.1, changes: 0, completedAt: now))
+        }
+        reloadPlanStores()                              // rebuilds the offer from the progress store
+        cancelPlatformFill()
+        platformFillTask = nextOffer == nil ? nil : Task { [weak self] in await self?.fillOfferPlatform() }
+    }
+
+    /// Best effort: the next train's platform once RTT has one. UID route plus at most one board candidate; skipped while
+    /// cooling down; a rate limit starts the cooldown. Any other failure leaves the card without a platform.
+    private func fillOfferPlatform() async {
+        let generation = platformFillGeneration
+        guard let offer = nextOffer, !isMatching, case .train(let leg) = offer.journey.legs[offer.legIndex], canTrackLeg(now: clock.now()) else { return }
+        do {
+            let result = try await matcher.match(leg, maxCandidates: 1)
+            // Dropped when a Track, dismiss or I'm off came in meanwhile, or the offer is now a different one.
+            guard generation == platformFillGeneration, case .matched(let service) = result,
+                  nextOffer?.legIndex == offer.legIndex, nextOffer?.journey.id == offer.journey.id else { return }
+            nextOffer?.platform = service.journey.stops.first { $0.station.id == leg.from }?.platform
+        } catch {
+            if generation == platformFillGeneration, Self.isRateLimit(error) { coolDown(retryAfter: Self.retryAfter(error)) }
+        }
+    }
+
+    private func cancelPlatformFill() {
+        platformFillGeneration += 1
+        platformFillTask?.cancel()
+        platformFillTask = nil
+    }
+    @ObservationIgnored private var platformFillGeneration = 0
+    /// The running best-effort platform lookup; read-only outside so a test can wait for it.
+    @ObservationIgnored private(set) var platformFillTask: Task<Void, Never>?
+    @ObservationIgnored private var lastTrackedTimes: (Date, Date)?
 
     // MARK: Helpers
 

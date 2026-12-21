@@ -95,6 +95,18 @@ Both apps decide once at launch, using `RttEndpoint.resolve(token, proxyBaseUrl,
 
 Debug override, so the proxy path can be exercised by hand: on iOS the launch argument `-trainalarm-proxy-url <url>`; on Android the debug-only `buildConfigField` `RTT_PROXY_BASE_URL` from `local.properties` or the Gradle property `rtt.proxyBaseUrl` (release reads the Gradle property only, never `local.properties`).
 
+## 3b. The journey planner in Release builds
+
+The planner (route search on the Plan tab) is a second, separate network dependency. Its base URL is public config, not a secret.
+
+- A **Release build without a valid https `PLANNER_BASE_URL` ships the planner OFF**: the Plan tab behaves as before (live direct trains), and Settings shows no planner credit.
+- A **Debug build with no `PLANNER_BASE_URL` queries the public Transitous server (`api.transitous.org`) on every user search.** Its terms: open-source and non-commercial projects only, best effort, about 720 plan requests a day shared across all users, and a `User-Agent` with the app name, version and a contact. The contact comes from `PLANNER_CONTACT`, which is blank until Xavier supplies one. So the public server is for development only and never for a shipped app.
+- **iOS:** copy `ios/Config/Planner.xcconfig.example` to `ios/Config/Planner.xcconfig` (gitignored): `PLANNER_BASE_URL = https:/$()/your-motis.example.com/api/v6` (the `$()` stops xcconfig reading `//` as a comment; the base includes the API version) and `PLANNER_CONTACT`.
+- **Android:** `./gradlew assembleRelease -Pplanner.baseUrl=https://your-motis.example.com/api/v6 -Pplanner.contact=<email or url>` (from `android/`).
+- Release accepts only https; Debug also accepts loopback (Android debug also `10.0.2.2`). Resolution is tested by `PlannerEndpointTests` / `PlannerEndpointTest`; the Release and Debug entry points by `PlannerEntryReleaseTest` / `PlannerEntryDebugTest` on Android.
+- **Release string check (manual, local, last run on the Release builds of the route-search branch, both 0):** iOS: build Release for the simulator as in section 3, then `strings <derived>/Build/Products/Release-iphonesimulator/TrainAlarm.app/TrainAlarm | grep -c "api.transitous.org"` and again for `DemoPlanner`. Android: unzip the release APK and grep both dex files for the same two strings.
+- A self-hosted MOTIS has never been set up or probed; `tools/planner/probe.py` takes `PLANNER_BASE` so the same checks can be pointed at it. The public server's timetable ends 2027-05-14.
+
 ## 4. TestFlight and Play internal testing: checklist
 
 Steps marked "Xavier:" only Xavier can do. None has been done.
@@ -136,6 +148,7 @@ Android (Play internal testing)
 | Endpoint resolver and no-auth provider, Android | `RttEndpointTest`, `RttProviderProxyTest`; debug 560, release 541 tests, 0 failures; `lintDebug`, `assembleDebug`, `assembleRelease` OK |
 | iOS Release has no token and takes the proxy URL | `plutil` on a Release simulator build, with and without a temporary `Proxy.xcconfig` |
 | Android Release has no token and takes the proxy URL | generated `BuildConfig`; merged manifests (debug has networkSecurityConfig, release none) |
+| Planner: Release has no `api.transitous.org` and no `DemoPlanner` | `strings` on the iOS Release binary and a dex check of the Android release APK, both 0 hits |
 | iOS cleartext http to localhost and 127.0.0.1 | iPhone 17 Pro simulator, hosted test, no ATS keys: both returned 200 (simulator only) |
 
 | Not verified | Why it matters |
@@ -147,3 +160,5 @@ Android (Play internal testing)
 | Android cleartext to the emulator host | config built, not run on an emulator |
 | TestFlight or Play upload and review | no accounts or signing yet |
 | Whether RTT's terms allow this before the commercial agreement | agreement is open |
+| Any self-hosted planner (`PLANNER_BASE_URL` in a Release build), and any Release run with the planner on | none exists; Release has only been built and string-checked with the planner off |
+| Live RTT leg matching and a planner trip UID matching an RTT identity | never run against live RTT (`docs/device-test-route-search.md`) |

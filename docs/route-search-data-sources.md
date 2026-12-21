@@ -5,6 +5,14 @@ planner, so what plans a trip with changes? Everything marked **tested** was run
 with `tools/planner/probe.py`. Everything marked **not tested** is from the provider's own pages and needs checking by
 hand before it is relied on.
 
+## Status (2026-12-21): decision implemented
+
+Option A is wired in for Debug builds only: with no `PLANNER_BASE_URL` a Debug build queries the public Transitous server. A Release build
+without a valid https `PLANNER_BASE_URL` ships with the planner off (the Plan tab behaves as before); Release never contains
+`api.transitous.org` (strings check on the iOS binary, dex check on Android). Options B to F are not built. Still open and not decided:
+whether to self-host (B), ask for written permission, or wait for the official journey planner (C); see `docs/needs-xavier.md`.
+Nothing here has been checked on a device or against live RTT; the run sheet is `docs/device-test-route-search.md`.
+
 ## Recommendation
 
 1. **Plan with MOTIS 2 (the open-source routing engine behind Transitous), behind a `JourneyPlanner` interface.** It
@@ -36,7 +44,7 @@ Darwin and the Rail Data Marketplace stay out of the critical path: registration
 ## What the live test showed (option A)
 
 Run: `python3 -I tools/planner/probe.py check` (about 10 requests, no token, only station coordinates and a date).
-Result on 2026-12-21: **PASS, 0 failed**, 85 checks over 11 cases.
+Result on 2026-12-21: **PASS, 0 failed**, 99 checks over 11 cases (final gate run; an earlier run showed 85, the count varies with the live itineraries).
 
 | Question | Result |
 |---|---|

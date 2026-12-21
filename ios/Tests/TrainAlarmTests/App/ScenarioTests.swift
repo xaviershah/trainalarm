@@ -23,6 +23,17 @@ final class ScenarioTests: XCTestCase {
         return (model, directory, clock)
     }
 
+    private func makePlanning(_ scenario: Scenario) throws -> (SessionModel, StationDirectory, PlanningDependencies) {
+        let directory = try StationDirectory.parse(Data(json.utf8))
+        let clock = FakeClock(start: Date(timeIntervalSince1970: 1_783_000_000))
+        settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
+        let planning = DemoPlanning.make(directory: directory, now: { clock.now() }, scenario: scenario)
+        let model = SessionModel(provider: DemoProvider(clock: clock), scheduler: NoopAlarmScheduler(), directory: directory,
+                                 location: FakeLocationSource(), clock: clock, permissions: DemoPermissions(),
+                                 settings: settings, planning: planning)
+        return (model, directory, planning)
+    }
+
     private func run(_ scenario: Scenario) async throws -> (SessionModel, Date) {
         let (model, directory, clock) = try make(for: scenario)
         await scenario.apply(to: model, settings: settings, directory: directory, now: clock.now())
@@ -39,7 +50,7 @@ final class ScenarioTests: XCTestCase {
 
     func testEveryScenarioNameRoundTrips() {
         for scenario in Scenario.allCases { XCTAssertEqual(Scenario(rawValue: scenario.rawValue), scenario) }
-        XCTAssertEqual(Scenario.allCases.count, 14)
+        XCTAssertEqual(Scenario.allCases.count, 20)   // 14 original + 6 plan scenarios
     }
 
     func testDemoBoardHasThreeTrainsOneCancelledAndOnlyFromKingsCross() async throws {
@@ -250,12 +261,64 @@ final class ScenarioTests: XCTestCase {
         XCTAssertEqual(timeline.rows.first { $0.state != .passed }?.state, .next)
     }
 
+    private static let planScenarios: [Scenario] = [.plan, .planResults, .planDetail, .planEmpty, .planError, .planNext]
+
+    func testThePlanScenariosParseAndOnlyTheyUseAPlanner() {
+        for scenario in Self.planScenarios {
+            XCTAssertEqual(Scenario.from(arguments: ["-scenario", scenario.rawValue]), scenario)
+            XCTAssertTrue(scenario.usesPlanner, scenario.rawValue)
+        }
+        XCTAssertEqual(Scenario.planResults.rawValue, "plan-results")
+        let old = Scenario.allCases.filter { !Self.planScenarios.contains($0) }
+        XCTAssertEqual(old.count, 14)
+        XCTAssertTrue(old.allSatisfy { !$0.usesPlanner })
+    }
+
+    func testPlanScenarioSeedsTheStores() async throws {
+        let (model, directory, planning) = try makePlanning(.plan)
+        await Scenario.plan.apply(to: model, settings: settings, directory: directory, now: Date(), planning: planning)
+        XCTAssertEqual(model.saved.count, 1)
+        XCTAssertEqual(model.recents.count, 2)
+        XCTAssertEqual(model.planFrom?.id, "KGX")
+        XCTAssertEqual(model.planTo?.id, "EDB")
+    }
+
+    func testPlanResultsScenarioLeavesFiveJourneysAndNoActiveJourney() async throws {
+        let (model, directory, planning) = try makePlanning(.planResults)
+        await Scenario.planResults.apply(to: model, settings: settings, directory: directory, now: Date(), planning: planning)
+        guard case .loaded(let journeys, _, _) = model.planState else { return XCTFail("\(model.planState)") }
+        XCTAssertEqual(journeys.count, 5)
+        XCTAssertEqual(model.phase, .selecting)
+    }
+
+    func testPlanDetailScenarioSelectsAChangeJourney() async throws {
+        let (model, directory, planning) = try makePlanning(.planDetail)
+        await Scenario.planDetail.apply(to: model, settings: settings, directory: directory, now: Date(), planning: planning)
+        XCTAssertEqual(model.selectedJourney?.changes, 1)
+    }
+
+    func testPlanNextScenarioShowsTheOffer() async throws {
+        let (model, directory, planning) = try makePlanning(.planNext)
+        await Scenario.planNext.apply(to: model, settings: settings, directory: directory, now: Date(), planning: planning)
+        XCTAssertNotNil(model.nextOffer)
+    }
+
+    func testPlanEmptyAndPlanErrorScenarios() async throws {
+        let (m1, d1, p1) = try makePlanning(.planEmpty)
+        await Scenario.planEmpty.apply(to: m1, settings: settings, directory: d1, now: Date(), planning: p1)
+        XCTAssertEqual(m1.planState, .empty)
+        let (m2, d2, p2) = try makePlanning(.planError)
+        await Scenario.planError.apply(to: m2, settings: settings, directory: d2, now: Date(), planning: p2)
+        if case .failed = m2.planState {} else { XCTFail("\(m2.planState)") }
+    }
+
     func testEveryScenarioLandsOnItsTab() async throws {
         let expected: [Scenario: AppTab] = [
             .home: .plan, .board: .plan, .confirm: .plan,
             .tracking: .journey, .trackingLate: .journey, .trackingAtStop: .journey, .trackingLong: .journey,
             .cancelled: .journey, .dropped: .journey, .feedLost: .journey, .alarmNotSet: .journey,
             .ringing: .journey, .ended: .journey, .settings: .settings,
+            .plan: .plan, .planResults: .plan, .planDetail: .plan, .planEmpty: .plan, .planError: .plan, .planNext: .plan,
         ]
         XCTAssertEqual(Set(expected.keys), Set(Scenario.allCases), "give every scenario a tab")
         for scenario in Scenario.allCases {

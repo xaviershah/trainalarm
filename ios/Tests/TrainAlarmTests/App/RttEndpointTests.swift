@@ -170,4 +170,11 @@ final class RttEndpointTests: XCTestCase {
         XCTAssertNil(RttEndpoint.debugOverride(arguments: ["app"]))
         XCTAssertNil(RttEndpoint.debugOverride(arguments: ["app", "-trainalarm-proxy-url"]))
     }
+
+    func testTheValidatorTakesItsPlaceholderAsAParameter() {
+        XCTAssertNil(RttEndpoint.validatedBaseURL("$(PLANNER_BASE_URL)", isDebug: true, placeholder: "$(PLANNER_BASE_URL)"))
+        XCTAssertNil(RttEndpoint.parseBuildValue("$(PLANNER_BASE_URL)", placeholder: "$(PLANNER_BASE_URL)"))
+        XCTAssertEqual(RttEndpoint.parseBuildValue(" https://x.example.com ", placeholder: "$(PLANNER_BASE_URL)"), "https://x.example.com")
+        XCTAssertNil(RttEndpoint.validatedBaseURL("$(RTT_PROXY_BASE_URL)", isDebug: false))   // the default is unchanged
+    }
 }

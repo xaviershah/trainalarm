@@ -52,6 +52,15 @@ CI runs it via `.github/workflows/proxy.yml`.
 python3 -m unittest discover -s tools/proxy -p "test_*.py" -v
 ```
 
+## Journey planner (route search)
+
+- **Shared fixtures:** `tools/fixtures/planner/*.json` plus `manifest.json` are real MOTIS 2 responses recorded by `tools/planner/probe.py`. `tools/fixtures/sync_planner.sh` copies them into both test trees; `tools/fixtures/sync_planner.sh --check` copies nothing and fails if a copy differs (run it before each commit that touches them; both platforms' tests also compare the copies).
+- **Live probe (manual, network, not in CI):** `python3 -I tools/planner/probe.py check` queries the public Transitous server and checks the response shape. Last run 2026-12-21 (final gate): PASS, 99 PASS lines, 0 failed (the count varies with how many itineraries the live server returns; the first run showed 85). A failure means the MOTIS shape drifted: refresh the fixtures through the probe, sync, and re-run the mapper tests. It sends no token and no device position.
+- **Mapper, planner client, stores, leg matcher, plan text, session model** are unit-tested on both platforms with the shared fixtures, hand-written fakes and in-memory stores (`MotisMapperTests`/`MotisMapperTest`, `MotisPlannerTests`, `PlanStoresTests`, `LegMatcherTests`, `PlanTextTests`, `SessionModelPlanTests` and their Kotlin twins). `LegMatcher` is tested against recorded RTT fixtures and built rows only: no live RTT call has been made.
+- **Release-only checks (manual, local; CI does not build Release):** iOS: build Release for the simulator with `CODE_SIGNING_ALLOWED=NO` into a derived-data folder outside the repo, then `strings <TrainAlarm binary> | grep -c "api.transitous.org"` and the same for `DemoPlanner` must both print `0`. Android: `./gradlew assembleRelease --offline`, unzip the release APK and grep the dex files for `api.transitous.org` and `DemoPlanner`: 0 hits. The Android Release unit tests only run through `cleanTestReleaseUnitTest testReleaseUnitTest`.
+- **Counts (local runs, these drift):** iOS 745 tests, 0 failures (final gate run, T11). Android debug 778 and release 748, 0 failures, summed from the result XML of the latest local run of the final gate run (T11). Quote them again from a fresh run before relying on them.
+- **Not covered by any test:** the live RTT match, a planner trip UID equalling an RTT service identity, and every Plan screen on a phone or an Android emulator (`docs/device-test-route-search.md`).
+
 ## Shared rules
 
 - Fixtures are the **same files on both platforms** (`gb-nr-*.json`), built
@@ -88,7 +97,7 @@ python3 -m unittest discover -s tools/proxy -p "test_*.py" -v
   themes and saves the PNGs to `docs/ui-screenshots/ios/`; look at them against `docs/ui-mockup/`.
   `tools/screenshots/android.sh` does the same on a running emulator but has never been run, so the
   Android screens have not been seen. A screenshot is never a pass for alarm delivery.
-- **Screenshots:** `tools/screenshots/ios.sh` retakes all 12 demo scenarios in both themes; set `SCENARIOS="confirm settings"` to retake only some, so the other PNGs stay untouched (the clock text inside the images changes on every run). The Android script takes the same filter and has never been run (no emulator).
+- **Screenshots:** `tools/screenshots/ios.sh` retakes the demo scenarios (20 exist since route search, including `plan`, `plan-results`, `plan-detail`, `plan-empty`, `plan-error`, `plan-next`) in both themes; set `SCENARIOS="confirm settings"` to retake only some, so the other PNGs stay untouched (the clock text inside the images changes on every run). The Android script takes the same filter and has never been run (no emulator).
 - **Demo mode** (debug builds, no RTT token) runs the whole flow on scripted trains; scenario tests in
   `android/app/src/testDebug/.../demo/ScenarioTest.kt` and `ios/Tests/TrainAlarmTests/App/ScenarioTests.swift` pin each named scenario.
 - In a fresh git worktree `android/local.properties` is absent (it is

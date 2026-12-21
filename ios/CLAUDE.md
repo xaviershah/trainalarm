@@ -21,3 +21,9 @@ sources are folder-referenced — no manual project-file editing needed.
 - Don't add an entitlement key to `TrainAlarm.entitlements` without reading
   it directly off Apple's current AlarmKit documentation first — the
   placeholder there is deliberately empty, not an oversight.
+
+## Journey planner config
+- `PLANNER_BASE_URL` and `PLANNER_CONTACT` come from `ios/Config/Planner.xcconfig` (gitignored; copy `Planner.xcconfig.example`; write `https:/$()/host` because `//` starts an xcconfig comment). No secrets.
+- A **Debug build with no `PLANNER_BASE_URL` queries the public Transitous server on every user search** (about 720 plan requests a day shared across all users; open-source and non-commercial terms, best effort). The `User-Agent` carries the app name, version and `PLANNER_CONTACT`, which is blank until Xavier supplies one.
+- A **Release build without a valid https `PLANNER_BASE_URL` ships the planner off**: the Plan tab behaves as before. `-demo` uses `DemoPlanner` (Debug only).
+- Planning code lives in `Sources/TrainAlarm/Planning/`; the planner is chosen only in the composition root (`PlannerEndpoint`).

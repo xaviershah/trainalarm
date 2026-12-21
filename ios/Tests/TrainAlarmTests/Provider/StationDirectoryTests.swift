@@ -67,7 +67,7 @@ final class StationDirectoryTests: XCTestCase {
 
     func testSearchPutsPrefixMatchesBeforeOtherMatches() throws {
         let dir = try small(["Waltham Cross", "Gerrards Cross", "Cross Gates"])
-        XCTAssertEqual(dir.search(name: "cross").map(\.name), ["Cross Gates", "Gerrards Cross", "Waltham Cross"])
+        XCTAssertEqual(dir.search(name: "cross").map(\.name), ["Cross Gates", "Waltham Cross", "Gerrards Cross"])
     }
 
     func testSearchIsCaseInsensitiveAndFindsRealStations() throws {

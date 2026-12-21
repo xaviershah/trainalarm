@@ -26,6 +26,7 @@ android/.kotlin/
 *.local.properties
 ios/Config/Secrets.xcconfig
 ios/Config/Proxy.xcconfig
+ios/Config/Planner.xcconfig
 
 # Station generator downloads
 tools/stations/.cache/

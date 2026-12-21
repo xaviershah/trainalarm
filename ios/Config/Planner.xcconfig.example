@@ -1,0 +1,8 @@
+// Optional, gitignored. Copy to Planner.xcconfig and set the journey planner base URL (no real URL is committed).
+//
+// TRAP: in an xcconfig, "//" starts a comment, so write the URL with an empty "$()" between the slashes.
+// The base includes the API version, for example a self-hosted MOTIS at /api/v6:
+PLANNER_BASE_URL = https:/$()/your-motis.example.com/api/v6
+// The contact the public server's terms ask for in the User-Agent. Leave blank until Xavier decides (docs/needs-xavier.md).
+// An email or a URL; a URL needs the same "$()" trick.
+PLANNER_CONTACT =

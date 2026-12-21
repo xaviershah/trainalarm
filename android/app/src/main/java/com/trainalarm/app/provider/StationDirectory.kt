@@ -14,15 +14,8 @@ class StationDirectory private constructor(val stations: List<Station>) {
 
     fun station(crs: String): Station? = byCrs[crs.trim().uppercase()]
 
-    /** Case-insensitive substring search; prefix matches first. Blank query returns nothing. */
-    fun search(name: String): List<Station> {
-        val query = name.trim().lowercase()
-        if (query.isEmpty()) return emptyList()
-        val (prefix, rest) = stations
-            .filter { it.name.lowercase().contains(query) }
-            .partition { it.name.lowercase().startsWith(query) }
-        return prefix.sortedBy { it.name } + rest.sortedBy { it.name }
-    }
+    /** Ranked predictive search (see [StationRanker]): at most 12 results, best first. Blank gives nothing. */
+    fun search(name: String): List<Station> = StationRanker.rank(name, stations)
 
     companion object {
         fun parse(json: String): StationDirectory {

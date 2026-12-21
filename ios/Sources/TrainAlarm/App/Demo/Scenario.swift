@@ -12,6 +12,12 @@ enum Scenario: String, CaseIterable {
     case feedLost = "feed-lost"
     case alarmNotSet = "alarm-not-set"
     case ringing, ended, settings
+    case plan
+    case planResults = "plan-results"
+    case planDetail = "plan-detail"
+    case planEmpty = "plan-empty"
+    case planError = "plan-error"
+    case planNext = "plan-next"
 
     static func from(arguments: [String]) -> Scenario? {
         guard let index = arguments.firstIndex(of: "-scenario"), arguments.indices.contains(index + 1) else { return nil }
@@ -22,6 +28,10 @@ enum Scenario: String, CaseIterable {
     /// Both are not multiples of 5, so the screenshots show a minute that has no label of its own.
     static let settingsLead = 7
     static let confirmLead = 7
+
+    var usesPlanner: Bool {
+        switch self { case .plan, .planResults, .planDetail, .planEmpty, .planError, .planNext: return true; default: return false }
+    }
 
     var opensSettings: Bool { self == .settings }
 
@@ -48,8 +58,10 @@ enum Scenario: String, CaseIterable {
 
     /// Drives the model from its empty state to this scenario, using the demo trains from KGX to EDB.
     @MainActor
-    func apply(to model: SessionModel, settings: SettingsStore, directory: StationDirectory, now: Date) async {
+    func apply(to model: SessionModel, settings: SettingsStore, directory: StationDirectory, now: Date,
+               planning: PlanningDependencies = PlanningDependencies(planner: nil)) async {
         if self == .settings { settings.setDefaultLeadMinutes(Self.settingsLead) }
+        if usesPlanner { await applyPlan(to: model, directory: directory, planning: planning); return }
         guard self != .home, self != .settings,
               let from = directory.station(crs: "KGX"), let to = directory.station(crs: "EDB") else { return }
         model.selectFrom(from)
@@ -73,6 +85,24 @@ enum Scenario: String, CaseIterable {
         case .alarmNotSet: await model.handle(.alarmSchedulingFailed(fireAt: alarm, message: "demo"))
         case .ringing: model.alarmRang()
         case .ended: await model.handle(.arrived(at: now))
+        default: break
+        }
+    }
+
+    @MainActor
+    private func applyPlan(to model: SessionModel, directory: StationDirectory, planning: PlanningDependencies) async {
+        model.setPlanFrom(directory.station(crs: "KGX")); model.setPlanTo(directory.station(crs: "EDB"))
+        switch self {
+        case .planResults, .planEmpty, .planError: await model.searchPlans()
+        case .planDetail:
+            await model.searchPlans()
+            if case .loaded(let journeys, _, _) = model.planState { model.selectJourney(journeys.first { $0.changes == 1 } ?? journeys.first) }
+        case .planNext:
+            await model.searchPlans()
+            if case .loaded(let journeys, _, _) = model.planState, let j = journeys.first(where: { $0.changes == 1 }), let next = j.nextTrainLegIndex(after: 0) {
+                planning.progress.save(PlanProgress(journey: j, nextLegIndex: next))
+                model.reloadPlanStores()
+            }
         default: break
         }
     }

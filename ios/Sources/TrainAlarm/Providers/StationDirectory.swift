@@ -54,13 +54,6 @@ struct StationDirectory {
         byCRS[crs.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()]
     }
 
-    /// Case-insensitive substring search; prefix matches first. Blank query returns nothing.
-    func search(name: String) -> [Station] {
-        let query = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return [] }
-        let matches = stations.filter { $0.name.lowercased().contains(query) }
-        let prefix = matches.filter { $0.name.lowercased().hasPrefix(query) }
-        let rest = matches.filter { !$0.name.lowercased().hasPrefix(query) }
-        return prefix.sorted { $0.name < $1.name } + rest.sorted { $0.name < $1.name }
-    }
+    /// Ranked predictive search (see `StationRanker`): at most 12 results, best first. Blank gives nothing.
+    func search(name: String) -> [Station] { StationRanker.rank(name, in: stations) }
 }

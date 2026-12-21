@@ -217,4 +217,31 @@ class SessionModelNearestTest {
         assertEquals(1, control.started)
         assertEquals(1, control.stopped)
     }
+
+    @Test fun planNearestSetsPlanFromAndLeavesTheLivePairAlone() = run {
+        model.selectFrom(model.search("waterloo")[0])
+        location.fix = fix(51.32, -0.56)
+        model.useNearestStationForPlan()
+        assertEquals("WOK", model.planFrom?.id)
+        assertEquals("WAT", model.from?.id)
+        assertNull(model.nearestFailure)
+        assertFalse(model.isFindingNearest)
+        assertEquals(1, control.stopped)
+    }
+
+    @Test fun planNearestNeverCopiesAStaleLiveFrom() = run { scope ->
+        model.selectFrom(model.search("waterloo")[0])
+        location.fix = fix(51.32, -0.56, at = "06:50:00")
+        runThroughTheWait(scope.launch { model.useNearestStationForPlan() })
+        assertNull(model.planFrom)
+        assertEquals("WAT", model.from?.id)
+        assertEquals(NearestFailure.NO_FIX, model.nearestFailure)
+    }
+
+    @Test fun planNearestRefusalLeavesPlanFromEmpty() = run {
+        permissions.statuses[PermissionKind.LOCATION] = PermissionStatus.DENIED
+        model.useNearestStationForPlan()
+        assertNull(model.planFrom)
+        assertEquals(NearestFailure.PERMISSION_DENIED, model.nearestFailure)
+    }
 }

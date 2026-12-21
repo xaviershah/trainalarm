@@ -1,7 +1,7 @@
 #!/bin/bash
 # Captures every demo scenario on the iOS simulator, in both themes, into docs/ui-screenshots/ios/.
 # Usage: tools/screenshots/ios.sh ["iPhone 17"]
-# Optional: SCENARIOS="confirm settings" tools/screenshots/ios.sh   (a subset; default: all 14 scenarios, plus the tracking-broken-tiles shot, so 15 images per mode)
+# Optional: SCENARIOS="confirm settings" tools/screenshots/ios.sh   (a subset; default: all 20 scenarios, plus the tracking-broken-tiles shot, so 21 images per mode)
 # Every launch passes `-map-tiles off` (no network tiles, so the map is plain ground with the route drawn on it and the
 # images are deterministic). If "tracking" is in SCENARIOS, one extra shot with `-map-tiles broken` (tiles that can never
 # load) is taken as tracking-broken-tiles-<mode>.png.
@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../.."
 DEVICE="${1:-iPhone 17}"
 BUNDLE="com.trainalarm.app"
 OUT="docs/ui-screenshots/ios"
-SCENARIOS="${SCENARIOS:-home board confirm tracking tracking-late tracking-at-stop tracking-long cancelled dropped feed-lost alarm-not-set ringing ended settings}"
+SCENARIOS="${SCENARIOS:-home board confirm tracking tracking-late tracking-at-stop tracking-long cancelled dropped feed-lost alarm-not-set ringing ended settings plan plan-results plan-detail plan-empty plan-error plan-next}"
 BUILD="$(mktemp -d)"
 SHOTS="$(mktemp -d)"
 trap 'rm -rf "$BUILD" "$SHOTS"; xcrun simctl status_bar "$DEVICE" clear 2>/dev/null || true' EXIT

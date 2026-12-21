@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -99,7 +101,10 @@ fun Pill(text: String, style: PillStyle = PillStyle.PLAIN, modifier: Modifier = 
 enum class ButtonStyle { ACCENT, GHOST, CREAM }
 
 @Composable
-fun BigButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier, style: ButtonStyle = ButtonStyle.ACCENT, enabled: Boolean = true) {
+fun BigButton(
+    title: String, onClick: () -> Unit, modifier: Modifier = Modifier, style: ButtonStyle = ButtonStyle.ACCENT, enabled: Boolean = true,
+    description: String? = null
+) {
     val c = LocalColors.current
     val foreground = when (style) {
         ButtonStyle.ACCENT -> c.onAccent
@@ -115,10 +120,13 @@ fun BigButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     val outline = if (style == ButtonStyle.GHOST) Modifier.border(1.5.dp, c.muted.copy(alpha = 0.5f), shape) else Modifier
     Box(
         modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).clip(shape).background(background).then(outline)
-            .clickable(enabled = enabled, onClick = onClick).padding(vertical = 16.dp),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 16.dp).heightIn(min = 48.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(title.uppercase(), fontFamily = Anton, fontSize = 26.sp, color = foreground, letterSpacing = 0.5.sp)
+        Text(
+            title.uppercase(), fontFamily = Anton, fontSize = 26.sp, color = foreground, letterSpacing = 0.5.sp,
+            modifier = if (description != null) Modifier.clearAndSetSemantics { contentDescription = description } else Modifier
+        )
     }
 }
 

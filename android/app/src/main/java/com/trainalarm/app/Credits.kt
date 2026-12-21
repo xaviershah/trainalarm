@@ -16,4 +16,10 @@ object Credits {
     /** The map credit, shown in Settings > About. The map also shows MapLibre's own attribution button. */
     const val MAP_TEXT = "Map data © OpenStreetMap contributors, © OpenMapTiles, tiles by OpenFreeMap"
     const val MAP_LABEL = "Map data from OpenStreetMap contributors, OpenMapTiles, tiles by OpenFreeMap."
+
+    const val PLANNER_TEXT = "Journey plans: Transitous (MOTIS)"
+    const val PLANNER_URL = "https://transitous.org/sources"
+    const val PLANNER_LABEL = "$PLANNER_TEXT. Opens the website."
+    const val NRE_TEXT = "Powered by National Rail Enquiries"
+    const val PLANNER_PRIVACY_TEXT = "Journey searches send the coordinates of the two stations, the date and the time to the journey planner. Your own location is never sent."
 }

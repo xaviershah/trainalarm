@@ -2,6 +2,7 @@ package com.trainalarm.app
 
 import java.net.URI
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CreditsTest {
@@ -27,5 +28,13 @@ class CreditsTest {
     @Test fun mapCreditIsTheExactString() {
         assertEquals("Map data © OpenStreetMap contributors, © OpenMapTiles, tiles by OpenFreeMap", Credits.MAP_TEXT)
         assertEquals("Map data from OpenStreetMap contributors, OpenMapTiles, tiles by OpenFreeMap.", Credits.MAP_LABEL)
+    }
+
+    @Test fun journeyPlanCredits() {
+        assertEquals("Journey plans: Transitous (MOTIS)", Credits.PLANNER_TEXT)
+        assertEquals("https://transitous.org/sources", Credits.PLANNER_URL)
+        assertEquals("Powered by National Rail Enquiries", Credits.NRE_TEXT)
+        assertEquals("Journey searches send the coordinates of the two stations, the date and the time to the journey planner. Your own location is never sent.", Credits.PLANNER_PRIVACY_TEXT)
+        assertTrue(Credits.PLANNER_LABEL.endsWith("Opens the website."))
     }
 }

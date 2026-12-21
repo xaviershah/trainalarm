@@ -19,6 +19,10 @@ fun javaStringLiteral(raw: String): String =
 // The proxy base URL (public, no secret): Gradle property for both build types; debug may also use local.properties.
 val gradleProxyBaseUrl: String = providers.gradleProperty("rtt.proxyBaseUrl").orNull ?: ""
 
+// The journey planner (no secret): Gradle properties for both build types, empty by default.
+val gradlePlannerBaseUrl: String = providers.gradleProperty("planner.baseUrl").orNull ?: ""
+val gradlePlannerContact: String = providers.gradleProperty("planner.contact").orNull ?: ""
+
 android {
     namespace = "com.trainalarm.app"
     compileSdk = 35
@@ -29,6 +33,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"
+        buildConfigField("String", "PLANNER_BASE_URL", javaStringLiteral(gradlePlannerBaseUrl))
+        buildConfigField("String", "PLANNER_CONTACT", javaStringLiteral(gradlePlannerContact))
     }
 
     buildTypes {

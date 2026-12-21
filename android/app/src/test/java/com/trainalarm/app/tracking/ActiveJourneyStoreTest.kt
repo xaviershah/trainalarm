@@ -64,4 +64,17 @@ class ActiveJourneyStoreTest {
         fake.clear()
         assertNull(fake.load())
     }
+
+    @Test fun anOldRecordWithNoPlanReferenceStillLoads() {
+        kv.putString(KeyValuesActiveJourneyStore.KEY, """{"serviceId":"a","boardingId":"WAT","destinationId":"BSK","leadMinutes":10,"alarmAt":1800000000}""")
+        val record = store.load()!!
+        assertNull(record.planRef)
+        assertNull(record.eta)
+    }
+
+    @Test fun thePlanReferenceRoundTrips() {
+        val withPlan = record().copy(planRef = PlanRef("1798-T1", 2))
+        store.save(withPlan)
+        assertEquals(withPlan, store.load())
+    }
 }

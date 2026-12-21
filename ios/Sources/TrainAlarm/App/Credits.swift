@@ -14,4 +14,10 @@ enum Credits {
     /// The map credit, shown in Settings > About. The map also shows MapLibre's own attribution button.
     static let mapText = "Map data © OpenStreetMap contributors, © OpenMapTiles, tiles by OpenFreeMap"
     static let mapAccessibilityLabel = "Map data from OpenStreetMap contributors, OpenMapTiles, tiles by OpenFreeMap."
+
+    static let plannerText = "Journey plans: Transitous (MOTIS)"
+    static let plannerURL = URL(string: "https://transitous.org/sources")!
+    static let plannerAccessibilityLabel = "\(plannerText). Opens the website."
+    static let nreText = "Powered by National Rail Enquiries"
+    static let plannerPrivacyText = "Journey searches send the coordinates of the two stations, the date and the time to the journey planner. Your own location is never sent."
 }

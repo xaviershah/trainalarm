@@ -30,7 +30,12 @@ struct HomeView: View {
         .refreshable { await model.loadBoard() }   // pull to refresh; the model's 20 s cooldown still applies
         .background(c.bg.ignoresSafeArea())
         .task(id: "\(model.from?.id ?? "")-\(model.to?.id ?? "")") { await model.loadBoard() }
-        .sheet(item: $picking) { field in StationSearchSheet(model: model, isFrom: field == .from) }
+        .sheet(item: $picking) { field in
+            StationSearchSheet(model: model, title: field == .from ? "From" : "To",
+                               prompt: field == .from ? "Where are you now?" : "Where are you going?") { station in
+                if field == .from { model.selectFrom(station) } else { model.selectTo(station) }
+            }
+        }
         .sheet(isPresented: Binding(get: { model.phase == .confirming }, set: { if !$0 { model.backToSelecting() } })) {
             ConfirmSheet(model: model)
         }
@@ -78,7 +83,7 @@ struct HomeView: View {
     }
 }
 
-private struct BoardSection: View {
+struct BoardSection: View {
     @Bindable var model: SessionModel
     @Environment(\.colors) private var c
 
