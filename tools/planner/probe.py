@@ -85,11 +85,14 @@ def main():
     day = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%d")
     far = (datetime.now(timezone.utc) + timedelta(days=200)).strftime("%Y-%m-%d")
     rec = {}
+    queries = {}
     cases = [
         ("direct", "RDG", "PAD", {"time": day + "T08:00:00Z", "numItineraries": "4"}),
         ("changes", "BRI", "NRW", {"time": day + "T08:00:00Z", "numItineraries": "4"}),
         ("long", "PNZ", "INV", {"time": day + "T08:00:00Z", "numItineraries": "4"}),
         ("arrive_by", "RDG", "PAD", {"time": day + "T10:00:00Z", "arriveBy": "true", "numItineraries": "3"}),
+        # Fixed date after the clock change (2027-03-28 01:00 UTC): 06:00Z is 07:00 BST. Proves the app's UTC to London conversion.
+        ("bst", "RDG", "PAD", {"time": "2027-03-29T06:00:00Z", "numItineraries": "3"}),
     ]
     for name, a, b, extra in cases:
         code, js = plan({"fromPlace": ll(a), "toPlace": ll(b), **extra})
@@ -97,6 +100,7 @@ def main():
         if code == 200 and js:
             shape(js, a, b, name)
             rec[name] = trim(js)
+            queries[name] = {"from": a, "to": b, **extra}
     if "direct" in rec:
         nxt = rec["direct"].get("nextPageCursor")
         check("paging: cursors present", bool(nxt and rec["direct"].get("previousPageCursor")))
@@ -106,10 +110,12 @@ def main():
             check("paging: next page starts later", bool(ok))
             if ok:
                 rec["direct_next"] = trim(js)
+                queries["direct_next"] = {"from": "RDG", "to": "PAD", "time": day + "T08:00:00Z", "numItineraries": "4", "pageCursor": nxt}
     code, js = plan({"fromPlace": ll("RDG"), "toPlace": ll("PAD"), "time": far + "T08:00:00Z", "numItineraries": "2"})
     check("beyond timetable horizon: 200 with no itineraries", code == 200 and js is not None and js.get("itineraries") == [], f"{code} {far}")
     if js is not None:
         rec["beyond_horizon"] = trim(js)
+        queries["beyond_horizon"] = {"from": "RDG", "to": "PAD", "time": far + "T08:00:00Z", "numItineraries": "2"}
     code, js = plan({"fromPlace": "nonsense", "toPlace": ll("PAD"), "time": day + "T08:00:00Z"})
     check("bad place: HTTP error status", code >= 400, str(code))
     code, js = plan({"toPlace": ll("PAD"), "time": day + "T08:00:00Z"})
@@ -119,6 +125,11 @@ def main():
         for k, v in rec.items():
             with open(os.path.join(OUT, f"motis-plan-{k.replace('_', '-')}.json"), "w") as f:
                 json.dump(v, f, indent=1, sort_keys=True)
+        fixed = {"maxPreTransitTime": "60", "maxPostTransitTime": "60", "transitModes": "RAIL", "detailedTransfers": "false"}
+        with open(os.path.join(OUT, "manifest.json"), "w") as f:
+            json.dump({"baseUrl": BASE, "fixedParams": fixed,
+                       "note": "from/to are CRS codes; the request uses their lat,lon from data/stations.json",
+                       "files": {f"motis-plan-{k.replace('_', '-')}.json": q for k, q in queries.items()}}, f, indent=1, sort_keys=True)
         print(f"wrote {len(rec)} fixtures to {os.path.relpath(OUT, ROOT)}")
     print("RESULT:", "FAIL" if FAILS else "PASS", f"({len(FAILS)} failed)")
     sys.exit(1 if FAILS else 0)
