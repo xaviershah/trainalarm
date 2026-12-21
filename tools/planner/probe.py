@@ -60,7 +60,7 @@ def check(name, ok, detail=""):
 
 
 def rail(leg):
-    return leg["mode"] not in ("WALK", "BIKE", "CAR", "SUBWAY", "TRAM", "BUS")
+    return leg["mode"] in ("HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "SUBURBAN", "RAIL")
 
 
 def parse(t):

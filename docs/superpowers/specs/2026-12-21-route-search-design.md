@@ -90,8 +90,10 @@ idempotent (same first departure and trip ids).
   `maxPostTransitTime=60`, `detailedTransfers=false`, `time` (UTC, `...Z`), `arriveBy`, `numItineraries`. Earlier/later:
   the same query plus `pageCursor`. Cursors are opaque strings (recorded: `LATER|1798013880`); a page token is the
   cursor with the query it belongs to.
-- **A rail leg** is a leg whose mode is not WALK, BIKE, CAR, SUBWAY, TRAM, BUS or FERRY and which has `stopCode` on
-  both ends (the rule in `tools/planner/probe.py`). Every other leg is a connector. Rail legs use `stopCode` as CRS
+- **A rail leg** is a leg whose mode is one of HIGHSPEED_RAIL, LONG_DISTANCE, NIGHT_RAIL, REGIONAL_RAIL, REGIONAL_FAST_RAIL,
+  SUBURBAN or RAIL (MOTIS's own definition of its rail family, minus SUBWAY, which its `RAIL` filter also returns) and
+  which has `stopCode` on both ends (the rule in `tools/planner/probe.py`). Only LONG_DISTANCE and REGIONAL_RAIL appear in the
+  recorded fixtures; the others are from the API definition and unproven. Every other leg is a connector. Rail legs use `stopCode` as CRS
   (resolved only through `directory.station(crs:)`), `agencyName`, `headsign`, `tripId` and the **scheduled** start and end.
 - Journey departure is the first rail leg's scheduled start, arrival the last rail leg's scheduled end, duration their
   difference, changes the rail legs minus one. The itinerary's own `startTime`, `endTime`, `duration` and `transfers`
@@ -140,8 +142,9 @@ match by text).
    a failure falls through silently and the device checklist records the result.
 2. **Board.** Board at `leg.from` with `timeFrom = max(now, scheduled departure - 2 min)` (no past `timeFrom`, whose
    behaviour is unknown), `callingAt: leg.to`; candidates are the rows departing within 60 s of the leg. A train that
-   has already left is `notFound`. One board call per match (RTT budget 10 a minute, 100 an hour); the existing board
-   cooldown and rate-limit handling apply.
+   has already left is `notFound`. A match costs at most 5 RTT calls (UID details, one board, up to 3 verifying
+   details; typically 2 to 3). RTT budget is 10 a minute and 100 an hour, so Track has a 20 s cooldown after a failed or
+   rate-limited match, honours `Retry-After`, and skips the UID route for the session once it has 404'd.
 
 "Today" is the London date. Only legs departing today are matched in this stage (a future-dated call is unverified), so
 "Track this train" is disabled with the date shown until the day of travel.
